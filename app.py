@@ -1,0 +1,970 @@
+"""CashSight: an AI cash-flow analyst for small businesses.
+
+Run locally:   streamlit run app.py
+Needs ANTHROPIC_API_KEY in the environment or in .streamlit/secrets.toml.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from cashsight import data as D
+from cashsight import llm
+from cashsight.export import build_excel
+from cashsight.forecast import forecast_cashflow
+from cashsight.tools import ToolBox
+
+st.set_page_config(page_title="CashSight", page_icon="💵", layout="wide")
+
+MAX_QUESTIONS_PER_SESSION = 25  # protects the API key on a public link
+SUGGESTED = [
+    "Can we afford a $3,000 espresso machine in March?",
+    "Will we be able to cover payroll in January?",
+    "Why was October 2026 worse than October 2025?",
+    "When is our next estimated tax payment, and how much should we set aside?",
+    "Which recurring costs could we cut?",
+    "What would hiring a part-time barista at $1,800 a month from February do to our cash?",
+]
+INK, IN_COLOR, OUT_COLOR, ACCENT = "#F5F7F8", "#00E676", "#FF5A5F", "#00E676"
+MUTED, CARD, LINE = "#8A9096", "#0E1012", "#1C1F22"
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+html, body, .stApp, [class*="st-"], button, input, textarea { font-family: 'Inter', sans-serif !important; }
+[data-testid="stIconMaterial"], .material-symbols-rounded { font-family: 'Material Symbols Rounded' !important; }
+.stApp {
+  background:
+    radial-gradient(1100px 520px at 70% -120px, rgba(0,230,118,0.10), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(80,120,255,0.06), transparent 60%),
+    #050607;
+}
+header[data-testid="stHeader"] { background: transparent; }
+[data-testid="stAppDeployButton"], [data-testid="stDecoration"] { display: none; }
+.block-container { max-width: 1180px; padding-top: 2.2rem; }
+[data-testid="stSidebar"] { background: #070809; border-right: 1px solid #1C1F22; }
+
+/* pill tabs */
+[role="tablist"] { gap: 8px !important; border-bottom: none !important; box-shadow: none !important;
+  margin-bottom: 10px; flex-wrap: wrap; }
+[role="tablist"]::after, [role="tablist"]::before { display: none !important; background: transparent !important; }
+.react-aria-SelectionIndicator { display: none !important; }
+[role="tablist"] { background: linear-gradient(180deg, #121417, #0B0C0E); border: 1px solid #1E2226;
+  border-radius: 999px; padding: 5px; width: fit-content; max-width: 100%;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.05); }
+[role="tab"] { background: transparent !important; border-radius: 999px !important; padding: 8px 20px !important;
+  height: auto !important; border: none !important; box-shadow: none !important; transition: all .18s ease; }
+[role="tab"] p { color: #8A9096 !important; font-weight: 600 !important; }
+[role="tab"]:hover { background: rgba(255,255,255,0.04) !important; }
+[role="tab"]:hover p { color: #F5F7F8 !important; }
+[role="tab"][aria-selected="true"] { background: linear-gradient(180deg, #2BF08C, #00C864) !important;
+  box-shadow: 0 4px 16px rgba(0,230,118,0.28), inset 0 1px 0 rgba(255,255,255,0.35) !important; }
+[role="tab"][aria-selected="true"] p { color: #021a0c !important; }
+[data-baseweb="tab-highlight"], [data-baseweb="tab-border"] { display: none; }
+
+/* cards & panels: soft gradient, top highlight, drop shadow */
+[data-testid="stMetric"], [data-testid="stVerticalBlockBorderWrapper"], [data-testid="stExpander"] details {
+  background: linear-gradient(180deg, rgba(24,27,31,0.92), rgba(12,13,15,0.92)) !important;
+  border: 1px solid #1E2226 !important; border-radius: 20px !important;
+  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), 0 2px 6px rgba(0,0,0,0.35),
+              inset 0 1px 0 rgba(255,255,255,0.06) !important; }
+[data-testid="stMetric"] { padding: 18px 22px; transition: transform .18s ease, border-color .18s ease; }
+[data-testid="stMetric"]:hover { transform: translateY(-2px); border-color: #2A3036 !important; }
+[data-testid="stVerticalBlockBorderWrapper"] { padding: 6px 8px; }
+[data-testid="stMetricLabel"] p { color: #8A9096 !important; font-weight: 500; font-size: 0.85rem; }
+[data-testid="stMetricValue"] { font-weight: 700; letter-spacing: -0.02em; }
+.stButton button, .stDownloadButton button { border-radius: 999px; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06); }
+[data-testid="stBaseButton-primary"] { background: linear-gradient(180deg, #2BF08C, #00C864) !important;
+  color: #021a0c !important; border: none !important; padding: 0.6rem 1rem !important;
+  box-shadow: 0 6px 20px rgba(0,230,118,0.25), inset 0 1px 0 rgba(255,255,255,0.35) !important; }
+[data-testid="stBaseButton-primary"] p { color: #021a0c !important; font-weight: 700; }
+[data-testid="stBaseButton-primary"]:hover { filter: brightness(1.06); transform: translateY(-1px); }
+[data-testid="stFileUploaderDropzone"] { background: linear-gradient(180deg, #15181B, #0D0F11); border-radius: 14px;
+  border: 1px dashed #2A3036; }
+[data-testid="stDataFrame"] { border-radius: 14px; overflow: hidden; }
+[data-testid="stSidebar"] [data-testid="stAlert"] { border-radius: 14px; }
+[data-testid="stPlotlyChart"] { background: transparent; }
+
+/* range pills */
+[data-testid="stButtonGroup"] button { border-radius: 999px !important; border: 1px solid #1E2226 !important;
+  background: transparent !important; color: #8A9096 !important; font-weight: 600; padding: 4px 14px; }
+[data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[kind*="Active"] {
+  background: rgba(0,230,118,0.12) !important; color: #2BF08C !important; border-color: rgba(0,230,118,0.45) !important;
+  box-shadow: 0 0 14px rgba(0,230,118,0.18); }
+
+/* hero */
+.hero-label { color: #8A9096; font-size: 0.95rem; font-weight: 500; margin-bottom: 2px; }
+.hero-value { font-size: 3.4rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1.05;
+  background: linear-gradient(180deg, #FFFFFF 30%, #B9C0C6); -webkit-background-clip: text; background-clip: text;
+  color: transparent; text-shadow: 0 6px 30px rgba(0,230,118,0.10); }
+.hero-delta { display: inline-block; font-size: 0.95rem; font-weight: 600; margin-top: 10px; padding: 4px 12px;
+  border-radius: 999px; }
+.hero-delta span { color: #8A9096; font-weight: 500; }
+.section { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; margin: 6px 0 8px; color: #F5F7F8; }
+
+/* activity feed */
+.feed-row { display: flex; justify-content: space-between; align-items: center; padding: 13px 4px;
+  border-bottom: 1px solid #1C1F22; }
+.feed-name { font-weight: 600; color: #F5F7F8; }
+.feed-sub { color: #8A9096; font-size: 0.82rem; margin-top: 2px; }
+.feed-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 12px; }
+
+/* full transaction list */
+.section-sub { color: #8A9096; font-size: 0.8rem; font-weight: 500; }
+.tx-wrap { -webkit-mask-image: linear-gradient(180deg, #000 92%, transparent);
+  mask-image: linear-gradient(180deg, #000 92%, transparent); max-height: 380px; overflow-y: auto; border-radius: 12px; scrollbar-width: thin;
+  scrollbar-color: #2A3036 transparent; }
+table.tx { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+table.tx tr { border-bottom: 1px solid #1C1F22; transition: background .15s ease; }
+table.tx tr:hover { background: rgba(255,255,255,0.03); }
+table.tx td { padding: 10px 6px; border: none; vertical-align: middle; }
+.tx-date { color: #8A9096; white-space: nowrap; width: 56px; }
+.tx-name { color: #F5F7F8; font-weight: 600; }
+.tx-cat { color: #8A9096; font-size: 0.78rem; margin-top: 1px; }
+.tx-amt { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* layout scale: wider canvas on large screens / projectors */
+@media (min-width: 1600px) { .block-container { max-width: 1340px; } }
+.hero-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.hero-row .hero-delta { margin-top: 0; }
+.hero-note { color: #8A9096; font-size: 0.85rem; }
+
+/* sidebar */
+.brand { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.03em; color: #F5F7F8; line-height: 1.1; }
+.brand span { color: #00E676; }
+.side-tag { color: #8A9096; font-size: 0.82rem; margin: 4px 0 22px; }
+.side-label { color: #6B7178; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+  margin: 18px 0 8px; }
+[data-testid="stSidebar"] [data-testid="stRadio"] label p { font-weight: 600; }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,
+[data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stMarkdownContainer"] + div p { font-size: 0.76rem; }
+.side-hint { color: #6B7178; font-size: 0.74rem; margin-top: -6px; }
+.file-chip { background: linear-gradient(180deg, #15181B, #0D0F11); border: 1px solid #23282D; border-radius: 12px;
+  padding: 10px 12px; margin-bottom: 8px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.04); }
+.file-name { color: #F5F7F8; font-weight: 600; font-size: 0.85rem; word-break: break-all; }
+.file-meta { color: #8A9096; font-size: 0.74rem; margin-top: 2px; }
+.ai-status { display: flex; align-items: center; gap: 8px; color: #B8C0C6; font-size: 0.8rem; margin-top: 26px;
+  padding-top: 16px; border-top: 1px solid #1C1F22; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.side-foot { color: #5B6168; font-size: 0.72rem; margin-top: 10px; }
+.imp { background: linear-gradient(180deg, rgba(0,230,118,0.08), rgba(0,230,118,0.02)); border: 1px solid rgba(0,230,118,0.25);
+  border-radius: 14px; padding: 12px 14px; font-size: 0.78rem; color: #B8C0C6; line-height: 1.45; margin-top: 10px; }
+.imp-head { display: flex; justify-content: space-between; font-weight: 700; color: #F5F7F8; margin-bottom: 4px; }
+.imp-lead { margin-bottom: 4px; }
+.imp-row { padding-left: 12px; position: relative; margin-top: 3px; }
+.imp-row::before { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%;
+  background: #2BF08C; }
+.imp-sep { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); color: #F5F7F8;
+  font-weight: 600; }
+.imp-rec { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; }
+
+/* header + pages */
+.topbar { display: flex; justify-content: space-between; align-items: center; margin: 0 0 18px; gap: 16px; }
+.biz { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; color: #F5F7F8; }
+.biz-sub { color: #8A9096; font-size: 0.85rem; margin-top: 2px; }
+.pill { border: 1px solid rgba(0,230,118,0.35); background: rgba(0,230,118,0.08); color: #2BF08C; border-radius: 999px;
+  padding: 6px 14px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; max-width: 45%; overflow: hidden;
+  text-overflow: ellipsis; }
+.page-head { margin: 4px 0 18px; }
+.page-title { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; color: #F5F7F8; }
+.page-sub { color: #8A9096; font-size: 0.88rem; margin-top: 4px; max-width: 900px; line-height: 1.5; }
+.meta-line { color: #6B7178; font-size: 0.78rem; margin-top: 10px; }
+.body-muted { color: #8A9096; font-size: 0.9rem; line-height: 1.55; }
+.muted { color: #6B7178; }
+.empty { margin: 48px auto; max-width: 640px; text-align: center; padding: 40px 36px; border-radius: 22px;
+  background: linear-gradient(180deg, rgba(24,27,31,0.92), rgba(12,13,15,0.92)); border: 1px solid #1E2226;
+  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
+.empty-title { font-size: 1.35rem; font-weight: 800; color: #F5F7F8; letter-spacing: -0.01em; }
+.empty-body { color: #8A9096; font-size: 0.92rem; margin-top: 10px; line-height: 1.6; }
+.empty-body b { color: #F5F7F8; }
+.offline { display: flex; align-items: center; gap: 10px; color: #B8C0C6; font-size: 0.86rem; padding: 12px 16px;
+  border: 1px solid #23282D; border-radius: 14px; background: #0D0F11; margin-bottom: 14px; }
+
+/* data tables */
+table.dtable { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+table.dtable th { color: #6B7178; font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em;
+  text-align: right; padding: 8px 10px; border-bottom: 1px solid #23282D; white-space: nowrap; }
+table.dtable td { text-align: right; padding: 11px 10px; border-bottom: 1px solid #1A1D20; color: #D9DEE2;
+  white-space: nowrap; }
+table.dtable tr:last-child td { border-bottom: none; }
+table.dtable tbody tr:hover { background: rgba(255,255,255,0.025); }
+table.dtable.fl th:first-child, table.dtable.fl td:first-child { text-align: left; color: #F5F7F8; white-space: normal; }
+table.dtable.kf td:first-child { white-space: nowrap; }
+table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; }
+
+/* forecast vs actual */
+.fva { display: flex; gap: 28px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 22px 26px; border-radius: 20px; border: 1px solid rgba(0,230,118,0.28);
+  background: radial-gradient(600px 160px at 85% 0%, rgba(0,230,118,0.10), transparent 70%),
+              linear-gradient(180deg, rgba(24,27,31,0.95), rgba(12,13,15,0.95));
+  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
+.fva-k { color: #8A9096; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.fva-nums { display: flex; gap: 36px; margin-top: 10px; flex-wrap: wrap; }
+.fva-l { color: #8A9096; font-size: 0.8rem; }
+.fva-v { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; color: #F5F7F8; font-variant-numeric: tabular-nums; }
+.fva-v.sm { font-size: 1.4rem; color: #B8C0C6; margin-top: 6px; }
+.fva-right { min-width: 300px; flex: 1; max-width: 440px; }
+.fva-badge { display: inline-block; border: 1px solid; border-radius: 999px; padding: 5px 14px; font-weight: 700;
+  font-size: 0.85rem; margin-bottom: 16px; }
+.fva-track { position: relative; height: 10px; border-radius: 999px; background: #1A1D20; }
+.fva-band { position: absolute; inset: 0; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(0,230,118,0.10), rgba(0,230,118,0.35), rgba(0,230,118,0.10)); }
+.fva-tick { position: absolute; top: -5px; width: 2px; height: 20px; background: #8A9096; transform: translateX(-1px); }
+.fva-dot { position: absolute; top: 50%; width: 18px; height: 18px; border-radius: 50%; transform: translate(-50%, -50%);
+  border: 3px solid #0B0D0F; box-shadow: 0 0 16px rgba(0,230,118,0.6); }
+.fva-scale { display: flex; justify-content: space-between; color: #6B7178; font-size: 0.76rem; margin-top: 8px; }
+
+/* how it works */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.step { padding: 20px; border-radius: 18px; border: 1px solid #1E2226;
+  background: linear-gradient(180deg, rgba(24,27,31,0.92), rgba(12,13,15,0.92));
+  box-shadow: 0 12px 30px -12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05); }
+.step-n { color: #00E676; font-weight: 800; font-size: 0.8rem; letter-spacing: 0.08em; }
+.step-t { color: #F5F7F8; font-weight: 700; font-size: 1.1rem; margin: 6px 0 8px; }
+.step-b { color: #8A9096; font-size: 0.85rem; line-height: 1.55; }
+</style>
+""", unsafe_allow_html=True)
+
+
+def styled(fig: go.Figure, height: int, **extra) -> go.Figure:
+    """Dark, minimal chart styling shared by every chart."""
+    fig.update_layout(
+        template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Inter, sans-serif", color=MUTED, size=12), margin=dict(t=10, b=10, l=10, r=10),
+        hoverlabel=dict(bgcolor="#16181B", bordercolor="#2A2E32", font=dict(color=INK, family="Inter")),
+        legend=dict(orientation="h", y=-0.12, font=dict(color=MUTED)), barcornerradius=5,
+    )
+    fig.update_xaxes(showgrid=False, zeroline=False, linecolor=LINE)
+    fig.update_yaxes(gridcolor=LINE, zeroline=False)
+    fig.update_layout(**extra)
+    return fig
+
+
+CHART_CFG = {"displayModeBar": False}
+
+
+# --------------------------------------------------------------------------- setup
+def api_key() -> str | None:
+    try:
+        key = st.secrets.get("ANTHROPIC_API_KEY")
+    except Exception:  # no secrets file
+        key = None
+    return key or os.environ.get("ANTHROPIC_API_KEY")
+
+
+@st.cache_data(show_spinner=False)
+def load_and_label(file_bytes: bytes | None, opening_balance: float, _key_present: bool,
+                   append: bool = False) -> tuple[pd.DataFrame, int, dict | None]:
+    import io
+
+    report = None
+    if append and file_bytes:
+        base = D.load_csv(D.DEMO_PATH)
+        new = D.load_csv(io.BytesIO(file_bytes))
+        report = dict(new.attrs.get("import_report", {}))
+        overlap = new["date"] <= base["date"].max()
+        report["already_in_history"] = int(overlap.sum())
+        new = new[~overlap].copy()
+        if new.empty:
+            raise ValueError("Every transaction in that file is already in the history (nothing newer than "
+                             f"{base['date'].max():%b %d, %Y}).")
+        # continue the running balance from where the history ends
+        new["balance"] = (float(base["balance"].iloc[-1]) + new["amount"].cumsum()).round(2)
+        report["added"] = len(new)
+        report["cs_opening"] = round(float(base["balance"].iloc[-1]), 2)
+        report["cs_closing"] = round(float(new["balance"].iloc[-1]), 2)
+        raw = pd.concat([base, new], ignore_index=True)
+    else:
+        raw = D.load_csv(io.BytesIO(file_bytes) if file_bytes else D.DEMO_PATH)
+        if file_bytes:
+            report = dict(raw.attrs.get("import_report", {}))
+            report["added"] = report.get("kept", len(raw))
+    df = D.apply_rules(raw)
+    keys = D.uncategorized_keys(df)
+    labelled = 0
+    client = llm.get_client(api_key())
+    if keys and client:
+        sign = {}
+        key_series = df["description"].map(D.description_key)
+        for k in keys:
+            amt = df.loc[key_series == k, "amount"]
+            sign[k] = "money in" if amt.sum() > 0 else "money out"
+        try:
+            labels = llm.categorize_keys(client, sign)
+            df = D.apply_llm_labels(df, labels)
+            labelled = len(labels)
+        except Exception as exc:  # fall back to Other Income / Other Expense
+            st.session_state["label_error"] = llm.friendly_error(exc)
+    out = D.finalize(df, None if "balance" in raw.columns else opening_balance)
+    if report is not None and not append:
+        report["cs_opening"] = round(float(out["balance"].iloc[0] - out["amount"].iloc[0]), 2)
+        report["cs_closing"] = round(float(out["balance"].iloc[-1]), 2)
+    return out, labelled, report
+
+
+@st.cache_data(show_spinner=False)
+def excel_report(data_key: int, _df, _hist, _table, method: str) -> bytes:
+    return build_excel(_df, _hist, _table, method)
+
+
+def money(x: float) -> str:
+    return f"-${abs(x):,.0f}" if x < 0 else f"${x:,.0f}"
+
+
+def short_money(x: float) -> str:
+    a = abs(x)
+    s = f"${a / 1e6:.2f}M" if a >= 1e6 else f"${a / 1e3:.1f}K" if a >= 1e4 else f"${a:,.0f}"
+    return "-" + s if x < 0 else s
+
+
+# --------------------------------------------------------------------------- data workspace
+# Uploaded files live in session_state (not in the uploader widget), so they survive switching
+# datasets, tabs and menus for the whole session.
+import html as _html
+
+st.session_state.setdefault("files", {})
+st.session_state.setdefault("opening_val", 0.0)
+st.session_state.setdefault("workspaces", {})
+MODES = {"history": "Sample history", "append": "History + new month", "own": "Own bank export"}
+MODE_CAPTIONS = ["Blue Bean Café · Nov 2023 – Oct 2026", "Append a new month to the history",
+                 "Analyse a complete export"]
+FILE_TYPES = ["csv", "xlsx", "xls"]
+
+
+def _store_upload(slot: str) -> None:
+    f = st.session_state.get(f"up_{slot}")
+    if f is not None:
+        st.session_state.files[slot] = {"name": f.name, "bytes": f.getvalue()}
+
+
+@st.cache_data(show_spinner=False)
+def get_forecast(data_key, _df):
+    return forecast_cashflow(_df)
+
+
+def empty_state(title: str, body: str) -> None:
+    st.markdown(f"<div class='empty'><div class='empty-title'>{title}</div>"
+                f"<div class='empty-body'>{body}</div></div>", unsafe_allow_html=True)
+
+
+has_key = bool(api_key())
+
+with st.sidebar:
+    st.markdown("<div class='brand'>Cash<span>Sight</span></div>"
+                "<div class='side-tag'>Cash-flow intelligence for small businesses</div>", unsafe_allow_html=True)
+    st.markdown("<div class='side-label'>Dataset</div>", unsafe_allow_html=True)
+    mode = st.radio("Dataset", list(MODES), format_func=MODES.get, captions=MODE_CAPTIONS, key="mode",
+                    label_visibility="collapsed")
+    slot = None if mode == "history" else mode
+    report_ph = None
+    if slot:
+        st.markdown(f"<div class='side-label'>{'New transactions' if slot == 'append' else 'Bank export'}</div>",
+                    unsafe_allow_html=True)
+        stored = st.session_state.files.get(slot)
+        if stored:
+            st.markdown(f"<div class='file-chip'><div class='file-name'>{_html.escape(stored['name'])}</div>"
+                        f"<div class='file-meta'>{len(stored['bytes']) / 1024:.1f} KB · kept for this session</div>"
+                        "</div>", unsafe_allow_html=True)
+            if st.button("Remove file", key=f"rm_{slot}", use_container_width=True):
+                st.session_state.files.pop(slot, None)
+                st.rerun()
+        else:
+            st.file_uploader(
+                "Upload", type=FILE_TYPES, key=f"up_{slot}", on_change=_store_upload, args=(slot,),
+                label_visibility="collapsed",
+                help="Any bank's CSV or Excel export with a date, a description and either an amount column or "
+                     "debit/credit columns. Title rows, mixed date formats, currency symbols, pending items, "
+                     "totals and duplicates are handled automatically.")
+            st.markdown("<div class='side-hint'>CSV or Excel · stays in memory for this session only</div>",
+                        unsafe_allow_html=True)
+        if slot == "own":
+            st.session_state.opening_val = st.number_input(
+                "Opening balance", value=float(st.session_state.opening_val), step=500.0, format="%.2f",
+                help="Used only when the export has no running balance column.")
+        report_ph = st.empty()
+    st.markdown(
+        "<div class='ai-status'><span class='dot' style='background:{c}'></span>AI analyst · {s}</div>".format(
+            c="#00E676" if has_key else "#5B6168", s="Connected" if has_key else "Offline (no API key)"),
+        unsafe_allow_html=True)
+    st.markdown("<div class='side-foot'>Sample data is synthetic. Not tax or financial advice.</div>",
+                unsafe_allow_html=True)
+
+# --------------------------------------------------------------------------- load datasets
+with st.spinner("Preparing your books..."):
+    base_df, base_llm, _ = load_and_label(None, 0.0, has_key, False)
+    base_fc = get_forecast(("history", len(base_df)), base_df)
+
+    upd = upd_err = None
+    append_file = st.session_state.files.get("append")
+    if append_file:
+        try:
+            upd_df, upd_llm, upd_report = load_and_label(append_file["bytes"], 0.0, has_key, True)
+            upd_fc = get_forecast(("append", hash(append_file["bytes"])), upd_df)
+            upd = (upd_df, upd_llm, upd_report, upd_fc)
+        except ValueError as exc:
+            upd_err = str(exc)
+
+    import_report = None
+    if mode == "history":
+        df, n_llm, fc = base_df, base_llm, base_fc
+    elif mode == "append":
+        if not append_file:
+            empty_state("Add a new month to the history",
+                        "Upload the latest bank export in the sidebar. CashSight cleans it, appends it after "
+                        f"{base_df['date'].max():%b %d, %Y}, carries the balance forward and reconciles it against "
+                        "the bank's own balance. Then use <b>Compare</b> to see what changed.")
+            st.stop()
+        if upd_err:
+            empty_state("That file couldn't be used", _html.escape(upd_err))
+            st.stop()
+        df, n_llm, import_report, fc = upd
+    else:
+        own = st.session_state.files.get("own")
+        if not own:
+            empty_state("Analyse your own bank export",
+                        "Upload a CSV or Excel export with at least three full months of transactions. "
+                        "CashSight cleans and categorises it, then builds the dashboard, forecast and reports.")
+            st.stop()
+        try:
+            df, n_llm, import_report = load_and_label(own["bytes"], float(st.session_state.opening_val), has_key, False)
+            fc = get_forecast(("own", hash(own["bytes"]), float(st.session_state.opening_val)), df)
+        except ValueError as exc:
+            empty_state("That file couldn't be used", _html.escape(str(exc)))
+            st.stop()
+
+tb = ToolBox(df, fc)
+hist, table = fc.history, fc.table
+append = mode == "append"
+file_bytes = (st.session_state.files.get(slot) or {}).get("bytes") if slot else None
+data_id = hash((mode, file_bytes or b"history", len(df), float(st.session_state.opening_val) if mode == "own" else 0))
+
+if import_report and report_ph is not None:
+    r = import_report
+    dr = r.get("date_range")
+    lines = [f"<b style='color:#F5F7F8'>{r.get('added', 0):,}</b> transactions imported"
+             + (f" · {dr[0]:%b %d} – {dr[1]:%b %d, %Y}" if dr else "")]
+    fixes = []
+    if r.get("header_row", 1) > 1:
+        fixes.append(f"Skipped {r['header_row'] - 1} title row(s) above the header")
+    if r.get("skipped_no_date"):
+        fixes.append(f"Dropped {r['skipped_no_date']} row(s) without a usable date (blank, total or footer rows)")
+    if r.get("skipped_bad_amount"):
+        fixes.append(f"Dropped {r['skipped_bad_amount']} row(s) with an unreadable amount")
+    if r.get("skipped_pending"):
+        fixes.append(f"Excluded {r['skipped_pending']} pending item(s) worth {money(abs(r['pending_total']))}")
+    if r.get("duplicates_removed"):
+        fixes.append(f"Removed {r['duplicates_removed']} duplicate row(s)")
+    if r.get("already_in_history"):
+        fixes.append(f"Ignored {r['already_in_history']} row(s) already in the history")
+    if not r.get("has_balance") and not append:
+        fixes.append("No complete balance column; balance rebuilt from the amounts")
+    body = "".join(f"<div class='imp-row'>{f}</div>" for f in fixes) or \
+        "<div class='imp-row'>No cleaning needed.</div>"
+    ok_all = True
+    if r.get("bank_closing") is not None and r.get("cs_closing") is not None:
+        def _rec_row(label, ours, bank):
+            ok = abs(ours - bank) < 0.01
+            color = "#2BF08C" if ok else "#FFB020"
+            tail = "Matches" if ok else f"Off by ${abs(ours - bank):,.2f}"
+            return ok, (f"<div class='imp-rec'><span>{label}</span><span style='color:{color};font-weight:600'>"
+                        f"${ours:,.2f} · {tail}</span></div>")
+        rec = "<div class='imp-sep'>Reconciliation against the bank's balance</div>"
+        if r.get("bank_opening") is not None and r.get("cs_opening") is not None:
+            ok, row = _rec_row("Opening", r["cs_opening"], r["bank_opening"])
+            ok_all &= ok
+            rec += row
+        ok, row = _rec_row("Closing", r["cs_closing"], r["bank_closing"])
+        ok_all &= ok
+        body += rec + row
+    status = ("<span style='color:#2BF08C'>Reconciled</span>" if ok_all and r.get("bank_closing") is not None
+              else "<span style='color:#FFB020'>Review</span>" if not ok_all else "")
+    report_ph.markdown(f"<div class='imp'><div class='imp-head'><span>Import summary</span>{status}</div>"
+                       f"<div class='imp-lead'>{lines[0]}</div>{body}</div>", unsafe_allow_html=True)
+
+# per-dataset workspace: chat and briefing are kept for each dataset separately
+ws = st.session_state.workspaces.setdefault(data_id, {"api_messages": [], "chat_log": [], "questions": 0,
+                                                       "briefing": None})
+
+# --------------------------------------------------------------------------- header
+biz = "Blue Bean Café" if mode != "own" else "Your business"
+ds_label = {"history": "Sample history",
+            "append": f"History + {df['date'].max():%B %Y}",
+            "own": (st.session_state.files.get("own") or {}).get("name", "Own export")}[mode]
+st.markdown(
+    f"<div class='topbar'><div><div class='biz'>{_html.escape(biz)}</div>"
+    f"<div class='biz-sub'>{df['date'].min():%b %Y} – {df['date'].max():%b %d, %Y} · {len(df):,} transactions</div></div>"
+    f"<div class='pill'>{_html.escape(ds_label)}</div></div>", unsafe_allow_html=True)
+
+tab_dash, tab_fc, tab_cmp, tab_chat, tab_brief, tab_how = st.tabs(
+    ["Dashboard", "Forecast", "Compare", "Ask CashSight", "Monthly briefing", "How it works"])
+
+# --------------------------------------------------------------------------- dashboard
+with tab_dash:
+    import html as _html
+
+    last12 = hist.tail(12)
+    daily = df.groupby(df["date"].dt.normalize())["balance"].last()
+    hero_box = st.container(border=True)
+    with hero_box:
+        hero_ph, chart_ph = st.empty(), st.empty()
+        span_months = (daily.index.max() - daily.index.min()).days / 30.44
+        # only offer ranges shorter than the data, otherwise they look identical to ALL
+        ranges = {k: v for k, v in {"1M": 1, "3M": 3, "6M": 6, "1Y": 12, "2Y": 24, "3Y": 36, "5Y": 60}.items()
+                  if v < span_months - 1}
+        ranges["ALL"] = None
+        rng = st.segmented_control("Range", list(ranges), default="3M", label_visibility="collapsed") or "3M"
+    months_back = ranges[rng]
+    window = daily if months_back is None else daily[daily.index > daily.index.max() - pd.DateOffset(months=months_back)]
+    start_bal, end_bal = float(window.iloc[0]), float(window.iloc[-1])
+    change = end_bal - start_bal
+    up = change >= 0
+    tone = IN_COLOR if up else OUT_COLOR
+    period = {"1M": "past month", "3M": "past 3 months", "6M": "past 6 months", "1Y": "past year",
+              "2Y": "past 2 years", "3Y": "past 3 years", "5Y": "past 5 years", "ALL": "since " +
+              f"{daily.index.min():%b %Y}"}[rng]
+    swing = float(hist["net"].tail(24).abs().median()) if len(hist) else 0.0
+    hero_ph.markdown(
+        f"<div class='hero-label'>Bank balance · {df['date'].max():%b %d, %Y}</div>"
+        f"<div class='hero-value'>{money(end_bal)}</div>"
+        f"<div class='hero-row'><div class='hero-delta' style='color:{tone};"
+        f"background:{'rgba(0,230,118,0.10)' if up else 'rgba(255,90,95,0.10)'};"
+        f"box-shadow:inset 0 0 0 1px {'rgba(0,230,118,0.25)' if up else 'rgba(255,90,95,0.25)'}'>"
+        f"{'▲' if up else '▼'} {money(abs(change))} <span>{period}</span></div>"
+        f"<div class='hero-note'>Typical monthly swing ±{short_money(swing) if swing >= 1e4 else money(swing)}</div>"
+        f"</div>", unsafe_allow_html=True)
+
+    line = go.Figure(go.Scatter(
+        x=window.index, y=window.values, mode="lines", line=dict(color=tone, width=2.4, shape="spline", smoothing=0.4),
+        fill="tozeroy", fillgradient=dict(type="vertical", colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(0,230,118,0.22)" if up else "rgba(255,90,95,0.22)"]]),
+        hovertemplate="%{x|%b %d, %Y}<br><b>%{y:$,.0f}</b><extra></extra>"))
+    lo, hi = float(window.min()), float(window.max())
+    pad = (hi - lo) * 0.15 or 1000
+    styled(line, 300, showlegend=False, hovermode="x unified")
+    line.update_xaxes(visible=False)
+    line.update_yaxes(visible=False, range=[lo - pad, hi + pad])
+    chart_ph.plotly_chart(line, use_container_width=True, config=CHART_CFG)
+
+    prev12 = hist.iloc[-24:-12] if len(hist) >= 24 else None
+
+    def vs_prev(col: str) -> str | None:
+        if prev12 is None or not prev12[col].sum():
+            return None
+        return f"{(last12[col].sum() / prev12[col].sum() - 1) * 100:+.1f}% vs prior 12 months"
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Money in · last 12 months", short_money(last12["inflow"].sum()), vs_prev("inflow"))
+    c2.metric("Money out · last 12 months", short_money(last12["outflow"].sum()), vs_prev("outflow"),
+              delta_color="inverse")
+    net = last12["net"].sum()
+    prev_net = float(prev12["net"].sum()) if prev12 is not None else None
+    c3.metric("Net cash flow · last 12 months", money(net),
+              None if prev_net is None else f"{'+' if net - prev_net >= 0 else '-'}{money(abs(net - prev_net))} "
+                                            "vs prior 12 months")
+
+    st.write("")
+    flow_box = st.container(border=True)
+    flow_box.markdown("<div class='section'>Monthly cash flow</div>", unsafe_allow_html=True)
+    fig = go.Figure()
+    fig.add_bar(x=hist.index, y=hist["inflow"], name="Money in", marker_color=IN_COLOR,
+                hovertemplate="%{x|%b %Y}<br>In: %{y:$,.0f}<extra></extra>")
+    fig.add_bar(x=hist.index, y=-hist["outflow"], name="Money out", marker_color=OUT_COLOR,
+                hovertemplate="%{x|%b %Y}<br>Out: %{customdata:$,.0f}<extra></extra>", customdata=hist["outflow"])
+    styled(fig, 320, barmode="relative", bargap=0.35)
+    fig.update_yaxes(tickformat="$,.0s")
+    flow_box.plotly_chart(fig, use_container_width=True, config=CHART_CFG)
+
+    st.write("")
+    left_col, right_col = st.columns([3, 2], gap="medium")
+    left, right = left_col.container(border=True), right_col.container(border=True)
+    with left:
+        st.markdown("<div class='section'>Where the money went</div>", unsafe_allow_html=True)
+        months = sorted(df["month"].unique())
+        pick = st.select_slider("Months", options=months, value=(months[-3], months[-1]),
+                                format_func=lambda m: pd.Period(m, "M").strftime("%b %Y"))
+        sel = df[(df["month"] >= pick[0]) & (df["month"] <= pick[1]) & (df["amount"] < 0)]
+        cat = (-sel.groupby("category")["amount"].sum()).sort_values()
+        shades = [f"rgba(255,90,95,{0.35 + 0.65 * i / max(len(cat) - 1, 1):.2f})" for i in range(len(cat))]
+        bar = go.Figure(go.Bar(x=cat.values, y=cat.index, orientation="h", marker_color=shades,
+                               text=[money(v) for v in cat.values], textposition="outside",
+                               textfont=dict(color=INK), cliponaxis=False, hovertemplate="%{y}: %{x:$,.0f}<extra></extra>"))
+        styled(bar, 440, xaxis=dict(visible=False, range=[0, float(cat.max()) * 1.25 if len(cat) else 1]))
+        bar.update_yaxes(showgrid=False, tickfont=dict(color=INK))
+        st.plotly_chart(bar, use_container_width=True, config=CHART_CFG)
+    with right:
+        st.markdown("<div class='section'>Recent activity <span class='section-sub'>· latest 200</span></div>",
+                    unsafe_allow_html=True)
+        how = {"rule": "Rule", "llm": "AI", "fallback": "—"}
+        body = []
+        for _, r in df.tail(200).iloc[::-1].iterrows():
+            pos = r["amount"] > 0
+            body.append(
+                f"<tr><td class='tx-date'>{r['date']:%b %d}</td>"
+                f"<td><div class='tx-name'>{_html.escape(str(r['merchant']))}</div>"
+                f"<div class='tx-cat'>{_html.escape(str(r['category']))} · {how.get(r['categorized_by'], '—')}</div></td>"
+                f"<td class='tx-amt' style='color:{IN_COLOR if pos else INK}'>"
+                f"{'+' if pos else '−'}${abs(r['amount']):,.2f}</td></tr>")
+        st.markdown(f"<div class='tx-wrap' style='max-height:530px'><table class='tx'>{''.join(body)}</table></div>",
+                    unsafe_allow_html=True)
+    n_all = max(len(df), 1)
+    n_rule = int((df["categorized_by"] == "rule").sum())
+    n_ai = int((df["categorized_by"] == "llm").sum())
+    n_other = int((df["categorized_by"] == "fallback").sum())
+    st.markdown(
+        f"<div class='meta-line'>Categorisation · {n_rule / n_all:.0%} merchant rules · {n_ai / n_all:.0%} AI"
+        f" · {n_other / n_all:.0%} uncategorised</div>", unsafe_allow_html=True)
+    if st.session_state.get("label_error"):
+        st.markdown(f"<div class='meta-line'>AI categorisation unavailable: "
+                    f"{_html.escape(st.session_state['label_error'])}</div>", unsafe_allow_html=True)
+
+    # ----------------------------------------------------------------------- export
+    st.write("")
+    with st.container(border=True):
+        ex_l, ex_r = st.columns([3, 1], vertical_alignment="center")
+        with ex_l:
+            st.markdown("<div class='section'>Excel report</div>", unsafe_allow_html=True)
+            st.markdown(
+                "<div class='body-muted'>Dashboard with live charts, monthly summary, six-month forecast, "
+                f"spending by category and all {len(df):,} transactions.</div>", unsafe_allow_html=True)
+        with ex_r:
+            xlsx = excel_report(data_id, df, hist, table, fc.method)
+            st.download_button("Download report", xlsx, type="primary", use_container_width=True,
+                               file_name=f"cashsight-report-{df['date'].max():%Y-%m-%d}.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+# --------------------------------------------------------------------------- forecast
+def page_head(title: str, sub: str = "") -> None:
+    st.markdown(f"<div class='page-head'><div class='page-title'>{title}</div>"
+                + (f"<div class='page-sub'>{sub}</div>" if sub else "") + "</div>", unsafe_allow_html=True)
+
+
+def html_table(header: list[str], rows: list[list[str]], first_left: bool = True) -> str:
+    th = "".join(f"<th>{h}</th>" for h in header)
+    trs = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+    return f"<table class='dtable{' fl' if first_left else ''}'><thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table>"
+
+
+def forecast_figure(series: list[tuple], height: int = 420) -> go.Figure:
+    """series: (history_df, table_df, line_color, band_rgba, label_suffix, history_color)"""
+    fig = go.Figure()
+    for hist_s, tab_s, color, band, suffix, hcolor, months in series:
+        ht = hist_s.tail(months)
+        fig.add_scatter(x=ht.index, y=ht["end_balance"], name=f"Actual{suffix}", mode="lines",
+                        line=dict(color=hcolor, width=2.4, shape="spline", smoothing=0.4),
+                        hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
+        sx, sy = ht.index[-1], ht["end_balance"].iloc[-1]
+        if band:
+            fig.add_scatter(x=[sx] + list(tab_s.index) + list(tab_s.index[::-1]) + [sx],
+                            y=[sy] + list(tab_s["balance_high"]) + list(tab_s["balance_low"][::-1]) + [sy],
+                            fill="toself", fillcolor=band, line=dict(width=0), mode="lines",
+                            name=f"80% range{suffix}", hoverinfo="skip")
+        fig.add_scatter(x=[sx] + list(tab_s.index), y=[sy] + list(tab_s["balance"]), name=f"Forecast{suffix}",
+                        mode="lines+markers", marker=dict(size=5, color=color),
+                        line=dict(color=color, width=2.4, dash="dot", shape="spline", smoothing=0.4),
+                        hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
+    return fig
+
+
+with tab_fc:
+    bt = fc.backtest
+    sub = fc.method
+    if bt.get("months"):
+        sub += (f" · backtested on {bt['start']} – {bt['end']}: average error {bt['inflow_mape']}% on money in, "
+                f"{bt['outflow_mape']}% on money out")
+    page_head("Six-month cash forecast", sub)
+
+    worst = table["balance_low"].idxmin()
+    payroll = -df[df["category"].isin(["Payroll", "Payroll Taxes"])].groupby("month")["amount"].sum().tail(6).mean()
+    k1, k2, k3 = st.columns(3)
+    proj_chg = float(table["balance"].iloc[-1] - hist["end_balance"].iloc[-1])
+    short_cover = pd.notna(payroll) and table.loc[worst, "balance_low"] < payroll
+    k1.metric(f"Projected balance · {table.index[-1]:%b %Y}", money(table["balance"].iloc[-1]),
+              f"{money(proj_chg)} vs today", delta_arrow="up" if proj_chg >= 0 else "down",
+              delta_color="green" if proj_chg >= 0 else "red")
+    k2.metric(f"Lowest bad case · {worst:%b %Y}", money(table.loc[worst, "balance_low"]),
+              "Below one month of payroll" if short_cover else "Covers one month of payroll",
+              delta_arrow="down" if short_cover else "up", delta_color="red" if short_cover else "green")
+    k3.metric("Projected net · 6 months", money(table["net"].sum()),
+              f"{money(table['net'].mean())} per month on average", delta_color="off", delta_arrow="off")
+
+    st.write("")
+    f2 = forecast_figure([(hist, table, IN_COLOR, "rgba(0,230,118,0.12)", "", INK, 12)])
+    if pd.notna(payroll) and payroll > 0:
+        f2.add_hline(y=payroll, line_dash="dot", line_color=OUT_COLOR, line_width=1,
+                     annotation_text=f"One month of payroll ≈ {money(payroll)}",
+                     annotation_position="top left", annotation_font_color=OUT_COLOR)
+    styled(f2, 400, yaxis=dict(tickformat="$,.0s", rangemode="tozero"), hovermode="x unified")
+    with st.container(border=True):
+        st.markdown("<div class='section'>End-of-month bank balance</div>", unsafe_allow_html=True)
+        st.plotly_chart(f2, use_container_width=True, config=CHART_CFG)
+
+    st.write("")
+    with st.container(border=True):
+        st.markdown("<div class='section'>Monthly projection</div>", unsafe_allow_html=True)
+        rows = []
+        for idx, row in table.iterrows():
+            rows.append([f"{idx:%b %Y}", money(row["inflow"]), money(row["outflow"]),
+                         f"<span style='color:{IN_COLOR if row['net'] >= 0 else OUT_COLOR}'>{money(row['net'])}</span>",
+                         f"<b>{money(row['balance'])}</b>", money(row["balance_low"]), money(row["balance_high"])])
+        st.markdown(html_table(["Month", "Money in", "Money out", "Net", "Balance", "Bad case", "Good case"], rows),
+                    unsafe_allow_html=True)
+
+# --------------------------------------------------------------------------- compare
+with tab_cmp:
+    if upd is None:
+        if upd_err:
+            empty_state("Comparison unavailable", _html.escape(upd_err))
+        else:
+            empty_state("Compare before and after a new month",
+                        "Choose <b>History + new month</b> in the sidebar and upload the latest bank export. "
+                        "This view then sets the books to "
+                        f"{base_df['date'].max():%b %d, %Y} beside the updated books: balances, cash flow, "
+                        "forecast accuracy and what changed.")
+    else:
+        a_df, _, a_rep, a_fc = upd
+        b_df = base_df
+        b_fc = base_fc
+        cut = b_df["date"].max()
+        new_rows = a_df[a_df["date"] > cut]
+        new_month = pd.Timestamp(a_fc.history.index[-1])
+        b_lbl, a_lbl = f"Books to {cut:%b %d}", f"With {new_month:%B} added"
+        page_head(f"Before and after {new_month:%B %Y}",
+                  f"{len(new_rows):,} new transactions appended to the history and reconciled to the bank")
+
+        # ---- forecast vs actual (the old books' forecast for the month that just happened)
+        f_row = b_fc.table.iloc[0] if len(b_fc.table) and b_fc.table.index[0] == new_month else None
+        act = a_fc.history.loc[new_month] if new_month in a_fc.history.index else None
+        if f_row is not None and act is not None:
+            inside = f_row["net_low"] <= act["net"] <= f_row["net_high"]
+            err = act["net"] - f_row["net"]
+            span = f_row["net_high"] - f_row["net_low"]
+            pos = min(max((act["net"] - f_row["net_low"]) / span, 0), 1) * 100 if span else 50
+            fpos = min(max((f_row["net"] - f_row["net_low"]) / span, 0), 1) * 100 if span else 50
+            verdict_c = IN_COLOR if inside else "#FFB020"
+            st.markdown(
+                f"<div class='fva'>"
+                f"<div class='fva-left'><div class='fva-k'>Forecast vs actual · {new_month:%B %Y} net cash flow</div>"
+                f"<div class='fva-nums'><div><div class='fva-l'>Forecast · {b_lbl}</div>"
+                f"<div class='fva-v'>{'+' if f_row['net'] >= 0 else '−'}{money(abs(f_row['net']))}</div></div>"
+                f"<div><div class='fva-l'>Actual</div><div class='fva-v' style='color:{verdict_c}'>"
+                f"{'+' if act['net'] >= 0 else '−'}{money(abs(act['net']))}</div></div>"
+                f"<div><div class='fva-l'>Difference</div><div class='fva-v sm'>{'+' if err >= 0 else '−'}"
+                f"{money(abs(err))}</div></div></div></div>"
+                f"<div class='fva-right'><div class='fva-badge' style='color:{verdict_c};border-color:{verdict_c}55;"
+                f"background:{verdict_c}14'>{'Within' if inside else 'Outside'} the 80% forecast range</div>"
+                f"<div class='fva-track'><div class='fva-band'></div>"
+                f"<div class='fva-tick' style='left:{fpos:.1f}%'></div>"
+                f"<div class='fva-dot' style='left:{pos:.1f}%;background:{verdict_c}'></div></div>"
+                f"<div class='fva-scale'><span>{money(f_row['net_low'])}</span><span>{money(f_row['net_high'])}</span></div>"
+                f"</div></div>", unsafe_allow_html=True)
+            st.write("")
+
+        # ---- side-by-side KPIs
+        def k12(h):
+            t = h.tail(12)
+            return float(t["inflow"].sum()), float(t["outflow"].sum()), float(t["net"].sum())
+
+        bi, bo, bn = k12(b_fc.history)
+        ai_, ao, an = k12(a_fc.history)
+        bw, aw = b_fc.table["balance_low"].idxmin(), a_fc.table["balance_low"].idxmin()
+
+        def delta(after, before, good_up=True):
+            d = after - before
+            if abs(d) < 0.5:
+                return "<span class='muted'>—</span>"
+            good = (d > 0) == good_up
+            return (f"<span style='color:{IN_COLOR if good else OUT_COLOR}'>{'+' if d > 0 else '−'}"
+                    f"{money(abs(d))}</span>")
+
+        rows = [
+            ["Closing bank balance", money(b_df["balance"].iloc[-1]), money(a_df["balance"].iloc[-1]),
+             delta(a_df["balance"].iloc[-1], b_df["balance"].iloc[-1])],
+            ["Money in · 12 months", money(bi), money(ai_), delta(ai_, bi)],
+            ["Money out · 12 months", money(bo), money(ao), delta(ao, bo, good_up=False)],
+            ["Net cash flow · 12 months", money(bn), money(an), delta(an, bn)],
+            ["Tightest forecast month", f"{bw:%b %Y}", f"{aw:%b %Y}",
+             "<span class='muted'>Same</span>" if bw == aw else "<span class='muted'>Moved</span>"],
+            ["Bad-case balance then", money(b_fc.table.loc[bw, "balance_low"]),
+             money(a_fc.table.loc[aw, "balance_low"]),
+             delta(a_fc.table.loc[aw, "balance_low"], b_fc.table.loc[bw, "balance_low"])],
+            [f"Projected balance · {a_fc.table.index[-2]:%b %Y}",
+             money(b_fc.table["balance"].iloc[-1]) if b_fc.table.index[-1] == a_fc.table.index[-2] else "—",
+             money(a_fc.table["balance"].iloc[-2]),
+             delta(a_fc.table["balance"].iloc[-2], b_fc.table["balance"].iloc[-1])
+             if b_fc.table.index[-1] == a_fc.table.index[-2] else ""],
+        ]
+        cl, cr = st.columns([1, 1], gap="medium")
+        with cl:
+            with st.container(border=True):
+                st.markdown("<div class='section'>Key figures</div>", unsafe_allow_html=True)
+                st.markdown(html_table(["", f"To {cut:%b %d}", f"With {new_month:%b}", "Change"], rows)
+                            .replace("<table class='dtable fl'>", "<table class='dtable fl kf'>"),
+                            unsafe_allow_html=True)
+                st.markdown(f"<div class='meta-line'>12-month figures are rolling: adding {new_month:%b %Y} "
+                            f"drops {new_month - pd.DateOffset(years=1):%b %Y} from the window.</div>",
+                            unsafe_allow_html=True)
+        with cr:
+            with st.container(border=True):
+                st.markdown("<div class='section'>Forecast before and after</div>", unsafe_allow_html=True)
+                fig = forecast_figure([
+                    (b_fc.history, b_fc.table, "#8A9096", None, f" · {b_lbl}", "#5B6168", 9),
+                    (a_fc.history, a_fc.table, IN_COLOR, "rgba(0,230,118,0.10)", f" · {a_lbl}", INK, 9),
+                ])
+                fig.add_vrect(x0=new_month - pd.Timedelta(days=15), x1=new_month + pd.Timedelta(days=15),
+                              fillcolor="rgba(0,230,118,0.06)", line_width=0)
+                styled(fig, 360, yaxis=dict(tickformat="$,.0s", rangemode="tozero"), hovermode="x unified",
+                       legend=dict(orientation="h", y=-0.18, font=dict(color=MUTED, size=11)))
+                st.plotly_chart(fig, use_container_width=True, config=CHART_CFG)
+
+        # ---- what changed in the new month
+        st.write("")
+        m_key = f"{new_month:%Y-%m}"
+        base_months = sorted(b_df["month"].unique())[-12:]
+        typical = (b_df[b_df["month"].isin(base_months)].groupby(["month", "category"])["amount"].sum()
+                   .unstack(fill_value=0).mean())
+        ly_key = f"{new_month - pd.DateOffset(years=1):%Y-%m}"
+        last_year = b_df[b_df["month"] == ly_key].groupby("category")["amount"].sum()
+        this = a_df[a_df["month"] == m_key].groupby("category")["amount"].sum()
+        cats = pd.DataFrame({"this": this, "typical": typical, "ly": last_year}).fillna(0)
+        cats["diff"] = cats["this"] - cats["typical"]
+        top = cats.reindex(cats["diff"].abs().sort_values(ascending=False).index).head(6)
+
+        c1, c2 = st.columns([6, 5], gap="medium")
+        with c1:
+            with st.container(border=True):
+                st.markdown(f"<div class='section'>Biggest category changes <span class='section-sub'>· "
+                            f"{new_month:%B} vs a typical month</span></div>", unsafe_allow_html=True)
+                rows = []
+                for cat_name, r in top.iterrows():
+                    rows.append([_html.escape(str(cat_name)), money(r["this"]), money(r["typical"]),
+                                 money(r["ly"]) if ly_key in set(b_df["month"]) else "—",
+                                 f"<span style='color:{IN_COLOR if r['diff'] >= 0 else OUT_COLOR}'>"
+                                 f"{'+' if r['diff'] >= 0 else '−'}{money(abs(r['diff']))}</span>"])
+                st.markdown(html_table(["Category", f"{new_month:%b %Y}", "Typical month",
+                                        f"{new_month - pd.DateOffset(years=1):%b %Y}", "vs typical"], rows),
+                            unsafe_allow_html=True)
+                st.markdown("<div class='meta-line'>Typical month = average of the 12 months before "
+                            f"{new_month:%B}. Negative values are money out.</div>", unsafe_allow_html=True)
+        with c2:
+            with st.container(border=True):
+                known = set(b_df["description"].map(D.description_key))
+                nm = new_rows[~new_rows["description"].map(D.description_key).isin(known)]
+                nm = (nm.groupby("merchant").agg(amount=("amount", "sum"), n=("amount", "size"),
+                                                 category=("category", "first"))
+                      .reindex(nm.groupby("merchant")["amount"].sum().abs().sort_values(ascending=False).index))
+                st.markdown(f"<div class='section'>New merchants <span class='section-sub'>· {len(nm)} not seen "
+                            "before</span></div>", unsafe_allow_html=True)
+                if nm.empty:
+                    st.markdown("<div class='body-muted'>Every merchant this month already appears in the history."
+                                "</div>", unsafe_allow_html=True)
+                else:
+                    rows = []
+                    for name, r in nm.head(8).iterrows():
+                        rows.append([f"<b>{_html.escape(str(name))}</b>", _html.escape(str(r["category"])),
+                                     f"<span style='color:{IN_COLOR if r['amount'] > 0 else INK}'>"
+                                     f"{'+' if r['amount'] > 0 else '−'}${abs(r['amount']):,.2f}</span>"])
+                    st.markdown(html_table(["Merchant", "Category", "Amount"], rows), unsafe_allow_html=True)
+                    if (nm["category"].isin(["Other Expense", "Other Income"])).any() and not has_key:
+                        st.markdown("<div class='meta-line'>Uncategorised merchants are labelled automatically when "
+                                    "the AI analyst is connected.</div>", unsafe_allow_html=True)
+
+# --------------------------------------------------------------------------- chat
+OFFLINE_NOTE = ("<div class='offline'><span class='dot' style='background:#5B6168'></span>The AI analyst is offline. "
+                "Set an Anthropic API key to enable questions and briefings.</div>")
+
+with tab_chat:
+    page_head("Ask CashSight",
+              "Answers are computed from your books and forecast, with official IRS, Texas Comptroller and SBA "
+              "guidance. Every figure can be traced to the calculation behind it.")
+    if not has_key:
+        st.markdown(OFFLINE_NOTE, unsafe_allow_html=True)
+
+    for turn in ws["chat_log"]:
+        with st.chat_message(turn["role"]):
+            st.markdown(turn["text"])
+            if turn.get("tools"):
+                with st.expander(f"Calculations used · {len(turn['tools'])}"):
+                    for call in turn["tools"]:
+                        st.markdown(f"**{call['tool']}** `{json.dumps(call['input'])}`")
+                        st.json(call.get("output", {"error": call.get("error")}), expanded=False)
+
+    if not ws["chat_log"]:
+        st.markdown("<div class='side-label' style='margin-top:6px'>Suggested questions</div>",
+                    unsafe_allow_html=True)
+    cols = st.columns(3)
+    clicked = None
+    for i, q in enumerate(SUGGESTED):
+        if cols[i % 3].button(q, key=f"sugg{i}", use_container_width=True, disabled=not has_key):
+            clicked = q
+    typed = st.chat_input("Ask about cash flow, spending, the forecast or a decision", disabled=not has_key)
+    question = typed or clicked
+
+    if question:
+        if ws["questions"] >= MAX_QUESTIONS_PER_SESSION:
+            st.markdown("<div class='offline'>Question limit for this session reached.</div>", unsafe_allow_html=True)
+        else:
+            ws["questions"] += 1
+            ws["chat_log"].append({"role": "user", "text": question})
+            ws["api_messages"].append({"role": "user", "content": question})
+            with st.spinner("Analysing the books..."):
+                try:
+                    result = llm.chat(llm.get_client(api_key()), tb, ws["api_messages"])
+                    ws["chat_log"].append({"role": "assistant", "text": result.text, "tools": result.tool_calls})
+                except Exception as exc:
+                    ws["api_messages"].pop()  # drop the unanswered question
+                    ws["chat_log"].append({"role": "assistant", "text": llm.friendly_error(exc)})
+            st.rerun()
+
+    if ws["chat_log"] and st.button("Clear conversation"):
+        ws.update(api_messages=[], chat_log=[])
+        st.rerun()
+
+# --------------------------------------------------------------------------- briefing
+with tab_brief:
+    last_month = hist.index[-1].strftime("%B %Y")
+    page_head(f"Monthly briefing · {last_month}",
+              "A one-page review of the last month and the next three, with three recommended actions. "
+              "All figures come from the books and the forecast.")
+    if not has_key:
+        st.markdown(OFFLINE_NOTE, unsafe_allow_html=True)
+    if st.button("Generate briefing", type="primary", disabled=not has_key):
+        with st.spinner("Preparing the briefing..."):
+            try:
+                ws["briefing"] = llm.briefing(llm.get_client(api_key()), tb)
+            except Exception as exc:
+                st.error(llm.friendly_error(exc))
+    if ws.get("briefing"):
+        text, used = ws["briefing"]
+        with st.container(border=True):
+            st.markdown(text)
+        with st.expander("Source data"):
+            st.json(used, expanded=False)
+        st.download_button("Download briefing", text, file_name=f"cashsight-briefing-{hist.index[-1]:%Y-%m}.md")
+
+# --------------------------------------------------------------------------- how it works
+with tab_how:
+    page_head("How CashSight works", "From a raw bank export to a forecast and decisions in five steps.")
+    steps = [
+        ("01", "Clean", "Any bank export (CSV or Excel) is normalised: header detection, mixed date formats, "
+                        "currency text, pending items, totals and duplicates. The result is reconciled to the "
+                        "bank's own balance."),
+        ("02", "Categorise", "Known merchants are matched by rules. Unfamiliar merchants are sent to Claude once "
+                             "each, with reference numbers stripped, and returned as a clean name and category."),
+        ("03", "Forecast", "Money in and money out are forecast separately with Holt-Winters exponential "
+                           "smoothing (trend and 12-month seasonality), backtested before use, with an 80% range."),
+        ("04", "Ask", "Claude answers questions by calling analysis tools on the books: spending, comparisons, "
+                      "forecast, what-if scenarios, unusual charges and recurring bills. It never invents a number."),
+        ("05", "Brief", "Each month the same data produces a one-page briefing with three concrete actions, "
+                        "plus an Excel report with live charts."),
+    ]
+    st.markdown("<div class='steps'>" + "".join(
+        f"<div class='step'><div class='step-n'>{n}</div><div class='step-t'>{t}</div><div class='step-b'>{b}</div>"
+        "</div>" for n, t, b in steps) + "</div>", unsafe_allow_html=True)
+    st.markdown("<div class='meta-line' style='margin-top:18px'>Privacy · Uploaded files are held in memory for the "
+                "session only and never saved. Only merchant descriptions and calculation results are sent to the "
+                "AI.</div>", unsafe_allow_html=True)
