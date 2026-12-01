@@ -220,6 +220,30 @@ table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; 
   border: 3px solid #0B0D0F; box-shadow: 0 0 16px rgba(0,230,118,0.6); }
 .fva-scale { display: flex; justify-content: space-between; color: #6B7178; font-size: 0.76rem; margin-top: 8px; }
 
+/* what CashSight found */
+.found { padding: 20px 22px; border-radius: 20px; border: 1px solid #1E2226;
+  background: radial-gradient(700px 160px at 0% 0%, rgba(0,230,118,0.07), transparent 70%),
+              linear-gradient(180deg, rgba(24,27,31,0.95), rgba(12,13,15,0.95));
+  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
+.found-k { color: #8A9096; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+  margin-bottom: 12px; }
+.found-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.found-item { padding: 4px 4px 4px 14px; border-left: 3px solid var(--tone); }
+.found-kicker { color: var(--tone); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.found-head { color: #F5F7F8; font-size: 1.05rem; font-weight: 700; margin: 4px 0 4px; letter-spacing: -0.01em; }
+.found-body { color: #8A9096; font-size: 0.84rem; line-height: 1.5; }
+.reco { display: flex; gap: 12px; align-items: baseline; padding: 14px 18px; border-radius: 14px; margin: -4px 0 18px;
+  font-size: 0.92rem; color: #D9DEE2; line-height: 1.5; }
+.reco.warn { background: rgba(255,176,32,0.08); border: 1px solid rgba(255,176,32,0.35); }
+.reco.ok { background: rgba(0,230,118,0.07); border: 1px solid rgba(0,230,118,0.30); }
+.reco-k { flex: none; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.reco.warn .reco-k { color: #FFB020; }
+.reco.ok .reco-k { color: #2BF08C; }
+
+/* loading: no grey placeholder blocks */
+[data-testid="stSkeleton"], .stSkeleton { background: transparent !important; opacity: 0 !important; }
+[data-testid="stPlotlyChart"] > div { background: transparent !important; }
+
 /* how it works */
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
 .step { padding: 20px; border-radius: 18px; border: 1px solid #1E2226;
@@ -314,6 +338,7 @@ def excel_report(data_key: int, _df, _hist, _table, method: str) -> bytes:
 
 
 def money(x: float) -> str:
+    x = round(float(x))
     return f"-${abs(x):,.0f}" if x < 0 else f"${x:,.0f}"
 
 
@@ -504,9 +529,106 @@ st.markdown(
 tab_dash, tab_fc, tab_cmp, tab_chat, tab_brief, tab_how = st.tabs(
     ["Dashboard", "Forecast", "Compare", "Ask CashSight", "Monthly briefing", "How it works"])
 
+# --------------------------------------------------------------------------- insights
+def upcoming_bills(frame: pd.DataFrame, days: int = 30, min_amount: float = 1000.0) -> list[dict]:
+    """Project the next date of large recurring payments from their own history (median interval)."""
+    end = frame["date"].max()
+    out = []
+    spend = frame[(frame["amount"] < 0) & (frame["date"] > end - pd.DateOffset(months=6))]
+    for name, g in spend.groupby("merchant"):
+        if len(g) < 2 or g["category"].iloc[0] in ("Other Expense",):
+            continue
+        dates = g["date"].drop_duplicates().sort_values()
+        gaps = dates.diff().dt.days.dropna()
+        if gaps.empty:
+            continue
+        step = float(gaps.median())
+        amt = float(-g["amount"].median())
+        if not (6 <= step <= 100) or amt < min_amount:
+            continue
+        nxt = dates.iloc[-1] + pd.Timedelta(days=round(step))
+        while nxt <= end:
+            nxt += pd.Timedelta(days=round(step))
+        if nxt <= end + pd.Timedelta(days=days):
+            out.append({"merchant": name, "date": nxt, "amount": amt})
+    return sorted(out, key=lambda b: b["date"])
+
+
+def payroll_month(frame: pd.DataFrame) -> float:
+    v = -frame[frame["category"].isin(["Payroll", "Payroll Taxes"])].groupby("month")["amount"].sum().tail(6).mean()
+    return float(v) if pd.notna(v) else 0.0
+
+
+def cash_plan(frame: pd.DataFrame, tab: pd.DataFrame) -> dict:
+    """Tightest forecast month vs one month of payroll, and a concrete way to close any gap."""
+    worst = tab["balance_low"].idxmin()
+    low = float(tab.loc[worst, "balance_low"])
+    pay = payroll_month(frame)
+    gap = max(pay - low, 0.0)
+    draws = -frame[frame["category"] == "Owner Draw"].groupby("month")["amount"].sum().tail(6)
+    draw = float(draws.mean()) if len(draws) else 0.0
+    months_to = max(1, (worst.year - frame["date"].max().year) * 12 + worst.month - frame["date"].max().month)
+    if gap <= 0:
+        rec = (f"Cash covers a full month of payroll in every month ahead, even in a bad month. "
+               f"Headroom at the tightest point ({worst:%b %Y}): {money(low - pay)}.")
+    elif draw > 0 and draw * months_to >= gap:
+        n = int(-(-gap // draw))
+        rec = (f"Build a {money(gap)} buffer before {worst:%B}: pausing the {money(draw)} monthly owner draw for "
+               f"{n} month{'s' if n > 1 else ''} closes the gap.")
+    else:
+        rec = (f"Build a {money(gap)} buffer before {worst:%B}: trim discretionary spend, bring forward catering "
+               f"invoices, or arrange a short-term line of credit.")
+    return {"worst": worst, "low": low, "payroll": pay, "gap": gap, "rec": rec}
+
+
+def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tuple[str, str, str, str]]:
+    """Three headline findings: (kicker, headline, detail, tone)."""
+    res = []
+    plan = cash_plan(frame, tab)
+    res.append(("Cash outlook",
+                f"Tightest month: {plan['worst']:%b %Y}",
+                (f"Bad-case balance {money(plan['low'])} vs {money(plan['payroll'])} for one month of payroll. "
+                 if plan["payroll"] else "")
+                + (plan["rec"].split(":")[0] + "." if plan["gap"] else "Covered, even in a bad month."),
+                "warn" if plan["gap"] else "good"))
+    last_m = f"{h.index[-1]:%Y-%m}"
+    prior = sorted(m for m in frame["month"].unique() if m < last_m)[-12:]
+    by = frame[frame["amount"] < 0].groupby(["month", "category"])["amount"].sum().unstack(fill_value=0)
+    if last_m in by.index and prior:
+        typical = -by.loc[by.index.isin(prior)].mean()
+        now = -by.loc[last_m]
+        # operating costs only: payroll, taxes, draws and loans are timing-driven, not cost changes
+        diff = (now - typical).drop(labels=["Payroll", "Payroll Taxes", "Income Tax", "Sales Tax", "Owner Draw",
+                                            "Loan Payments"], errors="ignore")
+        if len(diff):
+            c = diff.abs().idxmax()
+            d = float(diff[c])
+            res.append(("Biggest cost change",
+                        f"{c} {'up' if d > 0 else 'down'} {money(abs(d))}",
+                        f"{money(now[c])} in {h.index[-1]:%B} vs {money(typical[c])} in a typical month "
+                        "(operating costs).", "warn" if d > 0 else "good"))
+    bills = upcoming_bills(frame)
+    if bills:
+        b = bills[0]
+        total = sum(x["amount"] for x in bills)
+        res.append(("Next big bill",
+                    f"{b['merchant']} ≈ {money(b['amount'])} on {b['date']:%b %d}",
+                    f"{len(bills)} large recurring payments due in the next 30 days, about {money(total)} in total.",
+                    "neutral"))
+    return res
+
+
 # --------------------------------------------------------------------------- dashboard
 with tab_dash:
     import html as _html
+
+    _tone = {"warn": "#FFB020", "good": IN_COLOR, "neutral": "#8AB4FF"}
+    st.markdown(
+        "<div class='found'><div class='found-k'>What CashSight found</div><div class='found-grid'>" + "".join(
+            f"<div class='found-item' style='--tone:{_tone[t]}'><div class='found-kicker'>{_html.escape(k)}</div>"
+            f"<div class='found-head'>{_html.escape(hd)}</div><div class='found-body'>{_html.escape(bd)}</div></div>"
+            for k, hd, bd, t in findings(df, hist, table)) + "</div></div>", unsafe_allow_html=True)
+    st.write("")
 
     last12 = hist.tail(12)
     daily = df.groupby(df["date"].dt.normalize())["balance"].last()
@@ -585,9 +707,12 @@ with tab_dash:
     with left:
         st.markdown("<div class='section'>Where the money went</div>", unsafe_allow_html=True)
         months = sorted(df["month"].unique())
-        pick = st.select_slider("Months", options=months, value=(months[-3], months[-1]),
-                                format_func=lambda m: pd.Period(m, "M").strftime("%b %Y"))
-        sel = df[(df["month"] >= pick[0]) & (df["month"] <= pick[1]) & (df["amount"] < 0)]
+        periods = {f"{pd.Period(months[-1], 'M'):%b %Y}": 1, "Last 3 months": 3, "Last 12 months": 12,
+                   "All time": len(months)}
+        pick = st.segmented_control("Period", list(periods), default="Last 3 months", key="cat_period",
+                                    label_visibility="collapsed") or "Last 3 months"
+        chosen = months[-periods[pick]:]
+        sel = df[df["month"].isin(chosen) & (df["amount"] < 0)]
         cat = (-sel.groupby("category")["amount"].sum()).sort_values()
         shades = [f"rgba(255,90,95,{0.35 + 0.65 * i / max(len(cat) - 1, 1):.2f})" for i in range(len(cat))]
         bar = go.Figure(go.Bar(x=cat.values, y=cat.index, orientation="h", marker_color=shades,
@@ -677,6 +802,9 @@ with tab_fc:
         sub += (f" · backtested on {bt['start']} – {bt['end']}: average error {bt['inflow_mape']}% on money in, "
                 f"{bt['outflow_mape']}% on money out")
     page_head("Six-month cash forecast", sub)
+    _plan = cash_plan(df, table)
+    st.markdown(f"<div class='reco {'warn' if _plan['gap'] else 'ok'}'><span class='reco-k'>Recommendation</span>"
+                f"{_html.escape(_plan['rec'])}</div>", unsafe_allow_html=True)
 
     worst = table["balance_low"].idxmin()
     payroll = -df[df["category"].isin(["Payroll", "Payroll Taxes"])].groupby("month")["amount"].sum().tail(6).mean()
