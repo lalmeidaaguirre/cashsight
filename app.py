@@ -16,6 +16,7 @@ import streamlit as st
 from cashsight import data as D
 from cashsight import llm
 from cashsight.export import build_excel
+from cashsight import planning as PL
 from cashsight.forecast import forecast_cashflow
 from cashsight.tools import ToolBox
 
@@ -57,7 +58,7 @@ header[data-testid="stHeader"] { background: transparent; }
 [role="tablist"] { background: linear-gradient(180deg, #121417, #0B0C0E); border: 1px solid #1E2226;
   border-radius: 999px; padding: 5px; width: fit-content; max-width: 100%;
   box-shadow: 0 8px 24px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.05); }
-[role="tab"] { background: transparent !important; border-radius: 999px !important; padding: 8px 20px !important;
+[role="tab"] { background: transparent !important; border-radius: 999px !important; padding: 8px 16px !important;
   height: auto !important; border: none !important; box-shadow: none !important; transition: all .18s ease; }
 [role="tab"] p { color: #8A9096 !important; font-weight: 600 !important; }
 [role="tab"]:hover { background: rgba(255,255,255,0.04) !important; }
@@ -239,6 +240,35 @@ table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; 
 .reco-k { flex: none; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 .reco.warn .reco-k { color: #FFB020; }
 .reco.ok .reco-k { color: #2BF08C; }
+
+/* safe to spend + alerts */
+.sts { height: 100%; padding: 20px 22px; border-radius: 20px; border: 1px solid #1E2226;
+  background: linear-gradient(180deg, rgba(24,27,31,0.95), rgba(12,13,15,0.95));
+  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
+.sts-val { font-size: 2.8rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05;
+  font-variant-numeric: tabular-nums; }
+.sts-eq { color: #B8C0C6; font-size: 0.84rem; margin-top: 6px; }
+.sts-note { color: #8A9096; font-size: 0.8rem; margin: 6px 0 14px; line-height: 1.45; }
+.pk { margin-top: 10px; }
+.pk-top { display: flex; justify-content: space-between; font-size: 0.86rem; }
+.pk-name { color: #F5F7F8; font-weight: 600; }
+.pk-amt { color: #F5F7F8; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pk-est { color: #8A9096; font-size: 0.68rem; font-weight: 600; border: 1px solid #2A3036; border-radius: 6px;
+  padding: 0 5px; margin-left: 4px; vertical-align: 1px; }
+.pk-bar { height: 6px; border-radius: 999px; background: #1A1D20; margin: 5px 0 3px; overflow: hidden; }
+.pk-bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #00C864, #2BF08C); }
+.pk-sub { color: #6B7178; font-size: 0.74rem; }
+.al { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid #1A1D20; }
+.al:last-child { border-bottom: none; }
+.al-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; }
+.al-main { flex: 1; min-width: 0; }
+.al-top { display: flex; justify-content: space-between; gap: 10px; }
+.al-title { color: #F5F7F8; font-weight: 700; font-size: 0.92rem; }
+.al-imp { color: #F5F7F8; font-weight: 700; font-size: 0.86rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.al-detail { color: #8A9096; font-size: 0.8rem; margin-top: 3px; line-height: 1.45; }
+.al-act { color: #B8C0C6; font-size: 0.8rem; margin-top: 4px; line-height: 1.45; }
+.al-act::before { content: "→ "; color: #2BF08C; font-weight: 700; }
+[data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] > div:has(.sts) { height: 100%; }
 
 /* loading: no grey placeholder blocks */
 [data-testid="stSkeleton"], .stSkeleton { background: transparent !important; opacity: 0 !important; }
@@ -526,8 +556,8 @@ st.markdown(
     f"<div class='biz-sub'>{df['date'].min():%b %Y} – {df['date'].max():%b %d, %Y} · {len(df):,} transactions</div></div>"
     f"<div class='pill'>{_html.escape(ds_label)}</div></div>", unsafe_allow_html=True)
 
-tab_dash, tab_fc, tab_cmp, tab_chat, tab_brief, tab_how = st.tabs(
-    ["Dashboard", "Forecast", "Compare", "Ask CashSight", "Monthly briefing", "How it works"])
+tab_dash, tab_fc, tab_sc, tab_cmp, tab_chat, tab_brief, tab_how = st.tabs(
+    ["Dashboard", "Forecast", "Scenarios", "Compare", "Ask CashSight", "Briefing", "How it works"])
 
 # --------------------------------------------------------------------------- insights
 def upcoming_bills(frame: pd.DataFrame, days: int = 30, min_amount: float = 1000.0) -> list[dict]:
@@ -623,6 +653,43 @@ with tab_dash:
     import html as _html
 
     _tone = {"warn": "#FFB020", "good": IN_COLOR, "neutral": "#8AB4FF"}
+
+    # ---- safe to spend + alerts (computed from the books only; no AI needed)
+    sts = PL.safe_to_spend(df)
+    s_col, a_col = st.columns([5, 6], gap="medium")
+    with s_col:
+        safe_c = IN_COLOR if sts.safe >= 0 else OUT_COLOR
+        rows = sts.pockets + [PL.Pocket("Safety buffer", sts.buffer, "always", "3 days of average spending",
+                                        estimate=True)]
+        top = max([p.amount for p in rows] + [1.0])
+        bars = "".join(
+            f"<div class='pk'><div class='pk-top'><span class='pk-name'>{_html.escape(p.name)}"
+            f"{' <span class=pk-est>est.</span>' if p.estimate else ''}</span>"
+            f"<span class='pk-amt'>{money(p.amount)}</span></div>"
+            f"<div class='pk-bar'><div style='width:{max(p.amount / top * 100, 2):.1f}%'></div></div>"
+            f"<div class='pk-sub'>Due {_html.escape(p.due)} · {_html.escape(p.note)}</div></div>" for p in rows)
+        st.markdown(
+            f"<div class='sts'><div class='found-k'>Safe to spend · next {sts.days} days</div>"
+            f"<div class='sts-val' style='color:{safe_c}'>{money(sts.safe)}</div>"
+            f"<div class='sts-eq'>{money(sts.balance)} in the bank + {money(sts.expected_in)} expected takings "
+            f"<span class='pk-est'>est.</span> − {money(sts.set_aside)} set aside</div>"
+            f"<div class='sts-note'>{'What is left after setting aside payroll, rent and taxes coming due, running costs and a safety buffer.' if sts.safe >= 0 else 'Upcoming commitments exceed cash plus expected takings: hold discretionary spending.'}</div>"
+            f"<div class='pk-list'>{bars}</div></div>", unsafe_allow_html=True)
+    with a_col:
+        al = PL.alerts(df)
+        sev_c = {"high": OUT_COLOR, "medium": "#FFB020", "low": "#8AB4FF"}
+        per_year = {"price", "recurring"}
+        items = "".join(
+            f"<div class='al'><div class='al-dot' style='background:{sev_c[a.severity]}'></div><div class='al-main'>"
+            f"<div class='al-top'><span class='al-title'>{_html.escape(a.title)}</span>"
+            f"<span class='al-imp'>{money(a.impact)}{' / yr' if a.kind in per_year else ''}</span></div>"
+            f"<div class='al-detail'>{_html.escape(a.detail)}</div>"
+            f"<div class='al-act'>{_html.escape(a.action)}</div></div></div>" for a in al) or \
+            "<div class='body-muted'>Nothing needs attention right now.</div>"
+        st.markdown(f"<div class='sts'><div class='found-k'>Alerts · {len(al)} to review</div>{items}</div>",
+                    unsafe_allow_html=True)
+    st.write("")
+
     st.markdown(
         "<div class='found'><div class='found-k'>What CashSight found</div><div class='found-grid'>" + "".join(
             f"<div class='found-item' style='--tone:{_tone[t]}'><div class='found-kicker'>{_html.escape(k)}</div>"
@@ -841,6 +908,177 @@ with tab_fc:
                          f"<b>{money(row['balance'])}</b>", money(row["balance_low"]), money(row["balance_high"])])
         st.markdown(html_table(["Month", "Money in", "Money out", "Net", "Balance", "Bad case", "Good case"], rows),
                     unsafe_allow_html=True)
+
+# --------------------------------------------------------------------------- scenarios
+SC_KEYS = {"sc_hire_on": False, "sc_hire_cost": 1800.0, "sc_hire_month": 1,
+           "sc_buy_on": False, "sc_buy_amt": 3000.0, "sc_buy_month": 2,
+           "sc_price": 0, "sc_draw": 0,
+           "sc_defer_on": False, "sc_defer_bill": 0, "sc_defer_month": 2}
+
+
+def _load_scenario(params: dict) -> None:
+    for k, v in params.items():
+        st.session_state[k] = v
+
+
+def _reset_scenario() -> None:
+    _load_scenario(SC_KEYS)
+
+
+with tab_sc:
+    page_head("Scenario planner",
+              "Test a decision before you make it. Changes apply on top of the six-month forecast; the same "
+              "calculation answers what-if questions in Ask CashSight.")
+    for k, v in SC_KEYS.items():
+        st.session_state.setdefault(k, v)
+    st.session_state.setdefault("saved_scenarios", {})
+    saved = st.session_state.saved_scenarios.setdefault(data_id, [])
+    f_months = list(table.index)
+    m_label = lambda i: f"{f_months[min(int(i), len(f_months) - 1)]:%b %Y}"  # noqa: E731
+    draw_m = PL.owner_draw_monthly(df)
+    bills = {}
+    for b in PL.bill_schedule(df, 62):
+        if b.category in ("Rent", "Sales Tax", "Payroll") and b.category not in bills:
+            bills[b.category] = b
+    bill_list = list(bills.values())
+    pay_m = PL.monthly_payroll(df)
+
+    ctrl, res = st.columns([4, 7], gap="medium")
+    with ctrl:
+        with st.container(border=True):
+            st.markdown("<div class='section'>Decisions</div>", unsafe_allow_html=True)
+            if saved:
+                names = [s["name"] for s in saved]
+                c1, c2 = st.columns([3, 2])
+                pick = c1.selectbox("Saved scenarios", ["—"] + names, key="sc_pick", label_visibility="collapsed")
+                if pick != "—":
+                    c2.button("Load", use_container_width=True, on_click=_load_scenario,
+                              args=(next(s["params"] for s in saved if s["name"] == pick),))
+            st.toggle("Hire", key="sc_hire_on")
+            if st.session_state.sc_hire_on:
+                h1, h2 = st.columns(2)
+                h1.number_input("Monthly cost", min_value=0.0, step=100.0, key="sc_hire_cost", format="%.0f",
+                                help="Wages plus payroll taxes, per month.")
+                h2.selectbox("Starting", range(len(f_months)), format_func=m_label, key="sc_hire_month")
+            st.toggle("One-off purchase", key="sc_buy_on")
+            if st.session_state.sc_buy_on:
+                b1, b2 = st.columns(2)
+                b1.number_input("Amount", min_value=0.0, step=250.0, key="sc_buy_amt", format="%.0f")
+                b2.selectbox("Month", range(len(f_months)), format_func=m_label, key="sc_buy_month")
+            st.slider("Price change on sales", -10, 15, key="sc_price", format="%d%%",
+                      help="Applied to forecast sales from the first month. Assumes customer numbers stay the same.")
+            if draw_m > 0:
+                st.slider(f"Pause owner draw ({money(draw_m)}/month)", 0, len(f_months), key="sc_draw",
+                          format="%d months")
+            if bill_list:
+                st.toggle("Defer a payment by one month", key="sc_defer_on")
+                if st.session_state.sc_defer_on:
+                    d1, d2 = st.columns(2)
+                    d1.selectbox("Payment", range(len(bill_list)), key="sc_defer_bill",
+                                 format_func=lambda i: f"{bill_list[i].category} · {money(bill_list[i].amount)}")
+                    d2.selectbox("From", range(len(f_months) - 1), format_func=m_label, key="sc_defer_month")
+            st.write("")
+            n1, n2 = st.columns([3, 2])
+            sc_name = n1.text_input("Scenario name", placeholder="Name this scenario", label_visibility="collapsed",
+                                    key="sc_name")
+            if n2.button("Save", use_container_width=True, disabled=not sc_name.strip()):
+                params = {k: st.session_state[k] for k in SC_KEYS}
+                saved[:] = [s for s in saved if s["name"] != sc_name.strip()][-2:] + \
+                    [{"name": sc_name.strip(), "params": params}]
+                st.rerun()
+            st.button("Reset", on_click=_reset_scenario, use_container_width=True)
+
+    def build_items(p: dict) -> tuple[list[dict], list[str]]:
+        items, labels = [], []
+        if p["sc_hire_on"] and p["sc_hire_cost"] > 0:
+            items.append({"type": "expense", "amount": p["sc_hire_cost"], "recurring": True,
+                          "month": f"{f_months[p['sc_hire_month']]:%Y-%m}"})
+            labels.append(f"Hire at {money(p['sc_hire_cost'])}/month from {m_label(p['sc_hire_month'])}")
+        if p["sc_buy_on"] and p["sc_buy_amt"] > 0:
+            items.append({"type": "expense", "amount": p["sc_buy_amt"], "recurring": False,
+                          "month": f"{f_months[p['sc_buy_month']]:%Y-%m}"})
+            labels.append(f"Buy for {money(p['sc_buy_amt'])} in {m_label(p['sc_buy_month'])}")
+        if p["sc_price"]:
+            items.append({"type": "price", "pct": p["sc_price"]})
+            labels.append(f"Prices {p['sc_price']:+d}%")
+        if p["sc_draw"] and draw_m > 0:
+            items.append({"type": "pause_draw", "months": p["sc_draw"]})
+            labels.append(f"Owner draw paused {p['sc_draw']} month{'s' if p['sc_draw'] > 1 else ''}")
+        if p["sc_defer_on"] and bill_list:
+            b = bill_list[min(p["sc_defer_bill"], len(bill_list) - 1)]
+            items.append({"type": "defer", "amount": b.amount, "month": f"{f_months[p['sc_defer_month']]:%Y-%m}"})
+            labels.append(f"{b.category} deferred from {m_label(p['sc_defer_month'])}")
+        return items, labels
+
+    current = {k: st.session_state[k] for k in SC_KEYS}
+    items, labels = build_items(current)
+    sc = PL.apply_scenario(table, df, items)
+
+    with res:
+        b_w, s_w = table["balance_low"].idxmin(), sc["balance_low"].idxmin()
+        k1, k2, k3 = st.columns(3)
+        d_end = float(sc["balance"].iloc[-1] - table["balance"].iloc[-1])
+        k1.metric(f"Balance · {table.index[-1]:%b %Y}", money(sc["balance"].iloc[-1]),
+                  f"{money(d_end)} vs base" if items else "Base forecast", delta_arrow="off" if not items else
+                  ("up" if d_end >= 0 else "down"), delta_color="off" if not items else ("green" if d_end >= 0 else "red"))
+        low = float(sc.loc[s_w, "balance_low"])
+        k2.metric(f"Tightest month · {s_w:%b %Y}", money(low),
+                  "Covers one month of payroll" if low >= pay_m else f"{money(pay_m - low)} short of payroll cover",
+                  delta_arrow="up" if low >= pay_m else "down", delta_color="green" if low >= pay_m else "red")
+        k3.metric("Six-month net cash flow", money(sc["net"].sum()),
+                  f"{money(sc['net'].sum() - table['net'].sum())} vs base" if items else "Base forecast",
+                  delta_arrow="off", delta_color="off")
+        st.write("")
+        with st.container(border=True):
+            st.markdown("<div class='section'>Base vs scenario <span class='section-sub'>· end-of-month balance"
+                        "</span></div>", unsafe_allow_html=True)
+            ht = hist.tail(6)
+            sx, sy = ht.index[-1], ht["end_balance"].iloc[-1]
+            fig = go.Figure()
+            fig.add_scatter(x=ht.index, y=ht["end_balance"], name="Actual", mode="lines",
+                            line=dict(color=INK, width=2.4, shape="spline", smoothing=0.4),
+                            hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
+            fig.add_scatter(x=[sx] + list(table.index), y=[sy] + list(table["balance"]), name="Base forecast",
+                            mode="lines+markers", marker=dict(size=4, color="#8A9096"),
+                            line=dict(color="#8A9096", width=2, dash="dot", shape="spline", smoothing=0.4),
+                            hovertemplate="%{x|%b %Y}<br>Base <b>%{y:$,.0f}</b><extra></extra>")
+            if items:
+                fig.add_scatter(x=[sx] + list(sc.index) + list(sc.index[::-1]) + [sx],
+                                y=[sy] + list(sc["balance_high"]) + list(sc["balance_low"][::-1]) + [sy],
+                                fill="toself", fillcolor="rgba(0,230,118,0.10)", line=dict(width=0), mode="lines",
+                                name="Scenario 80% range", hoverinfo="skip")
+                fig.add_scatter(x=[sx] + list(sc.index), y=[sy] + list(sc["balance"]), name="Scenario",
+                                mode="lines+markers", marker=dict(size=6, color=IN_COLOR),
+                                line=dict(color=IN_COLOR, width=3, shape="spline", smoothing=0.4),
+                                hovertemplate="%{x|%b %Y}<br>Scenario <b>%{y:$,.0f}</b><extra></extra>")
+            if pay_m > 0:
+                fig.add_hline(y=pay_m, line_dash="dot", line_color=OUT_COLOR, line_width=1,
+                              annotation_text=f"One month of payroll ≈ {money(pay_m)}", annotation_position="top left",
+                              annotation_font_color=OUT_COLOR)
+            styled(fig, 340, yaxis=dict(tickformat="$,.0s", rangemode="tozero"), hovermode="x unified")
+            st.plotly_chart(fig, use_container_width=True, config=CHART_CFG)
+            st.markdown("<div class='meta-line'>" + (" · ".join(_html.escape(x) for x in labels) if labels else
+                        "No changes yet: switch on a decision on the left.") + "</div>", unsafe_allow_html=True)
+
+        if saved:
+            st.write("")
+            with st.container(border=True):
+                st.markdown("<div class='section'>Saved scenarios</div>", unsafe_allow_html=True)
+                rows = [["Base forecast", money(table["balance"].iloc[-1]),
+                         f"{b_w:%b %Y} · {money(table.loc[b_w, 'balance_low'])}", "—", "No changes"]]
+                for s in saved:
+                    it, lb = build_items(s["params"])
+                    t2 = PL.apply_scenario(table, df, it)
+                    w2 = t2["balance_low"].idxmin()
+                    dd = float(t2["balance"].iloc[-1] - table["balance"].iloc[-1])
+                    rows.append([f"<b>{_html.escape(s['name'])}</b>", money(t2["balance"].iloc[-1]),
+                                 f"{w2:%b %Y} · {money(t2.loc[w2, 'balance_low'])}",
+                                 f"<span style='color:{IN_COLOR if dd >= 0 else OUT_COLOR}'>{'+' if dd >= 0 else '−'}"
+                                 f"{money(abs(dd))}</span>",
+                                 _html.escape("; ".join(lb) or "No changes")])
+                st.markdown(html_table(["Scenario", f"Balance {table.index[-1]:%b %Y}", "Tightest (bad case)",
+                                        "vs base", "Decisions"], rows).replace("<td>", "<td>", 1),
+                            unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- compare
 with tab_cmp:
