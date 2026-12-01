@@ -79,6 +79,11 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stVerticalBlockBorderWrapper"] { padding: 6px 8px; }
 [data-testid="stMetricLabel"] p { color: #8A9096 !important; font-weight: 500; font-size: 0.85rem; }
 [data-testid="stMetricValue"] { font-weight: 700; letter-spacing: -0.02em; }
+[data-testid="stMetricValue"] > div { font-size: clamp(1.35rem, 1.9vw, 2.25rem) !important; overflow: visible !important;
+  text-overflow: clip !important; }
+[data-testid="stMetricLabel"] p, [data-testid="stMetricDelta"], [data-testid="stMetricDelta"] * {
+  white-space: normal !important; overflow: visible !important; text-overflow: clip !important; max-width: 100%;
+  height: auto !important; }
 .stButton button, .stDownloadButton button { border-radius: 999px; font-weight: 600;
   box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06); }
 [data-testid="stBaseButton-primary"] { background: linear-gradient(180deg, #2BF08C, #00C864) !important;
@@ -1023,7 +1028,7 @@ with tab_sc:
                   ("up" if d_end >= 0 else "down"), delta_color="off" if not items else ("green" if d_end >= 0 else "red"))
         low = float(sc.loc[s_w, "balance_low"])
         k2.metric(f"Tightest month · {s_w:%b %Y}", money(low),
-                  "Covers one month of payroll" if low >= pay_m else f"{money(pay_m - low)} short of payroll cover",
+                  "Covers payroll" if low >= pay_m else f"{money(pay_m - low)} below payroll",
                   delta_arrow="up" if low >= pay_m else "down", delta_color="green" if low >= pay_m else "red")
         k3.metric("Six-month net cash flow", money(sc["net"].sum()),
                   f"{money(sc['net'].sum() - table['net'].sum())} vs base" if items else "Base forecast",
