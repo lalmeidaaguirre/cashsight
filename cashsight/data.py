@@ -55,6 +55,29 @@ RULES: list[tuple[str, str, str]] = [
     (r"IRS USATAXPYMT", "IRS estimated tax", "Income Tax"),
     (r"OWNER DRAW", "Owner draw", "Owner Draw"),
     (r"MONTHLY SERVICE FEE", "Bank service fee", "Bank Fees"),
+    # suppliers
+    (r"BLUEBTL ROAST", "Bluebtl Roast (coffee beans)", "Inventory & Supplies"),
+    (r"MILKCO DAIRY", "Milkco Dairy", "Inventory & Supplies"),
+    (r"AMZN MKTP|AMAZON", "Amazon (supplies)", "Inventory & Supplies"),
+    (r"COSTCO", "Costco", "Inventory & Supplies"),
+    (r"RESTAURANT DEPOT", "Restaurant Depot", "Inventory & Supplies"),
+    (r"WEBSTAURANT", "WebstaurantStore", "Inventory & Supplies"),
+    (r"HEIGHTS BAKERY", "Heights Bakery (wholesale)", "Inventory & Supplies"),
+    # equipment, premises and services
+    (r"HOME DEPOT", "Home Depot", "Equipment & Repairs"),
+    (r"ESPRESSO (?:SVC )?REPAIR|RESTAURANT EQUIP SVCS", "Espresso machine service", "Equipment & Repairs"),
+    (r"ECOLAB", "Ecolab (pest control)", "Equipment & Repairs"),
+    (r"SPOTIFY", "Spotify Business (in-store music)", "Software & Subscriptions"),
+    (r"SHELL OIL", "Shell (fuel)", "Other Expense"),
+    # financing, licences
+    (r"SBA EIDL", "SBA EIDL loan", "Loan Payments"),
+    (r"CITY OF AUSTIN .*PERMIT", "City of Austin permit", "Licenses & Permits"),
+    # income
+    (r"HOLIDAY MARKET BOOTH PAYOUT", "Holiday market sales", "Catering & Events"),
+    (r"HOLIDAY MARKET BOOTH", "Holiday market booth fee", "Marketing"),
+    (r"CATERING", "Catering order", "Catering & Events"),
+    (r"MOBILE CHECK", "Mobile check deposit", "Other Income"),
+    (r"TOAST TAB.*REFUND", "Toast payments refund", "Sales"),
 ]
 
 
