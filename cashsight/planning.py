@@ -135,6 +135,11 @@ class SafeToSpend:
     def safe(self) -> float:
         return self.balance + self.expected_in - self.set_aside
 
+    @property
+    def cash_only(self) -> float:
+        """Without counting any expected sales: today's bank balance minus everything set aside."""
+        return self.balance - self.set_aside
+
 
 def safe_to_spend(df: pd.DataFrame, days: int = 14, buffer_days: int = 3) -> SafeToSpend:
     end = _as_of(df)
@@ -324,6 +329,52 @@ def alerts(df: pd.DataFrame, limit: int = 5) -> list[Alert]:
 
     out.sort(key=lambda a: a.impact, reverse=True)
     return out[:limit]
+
+
+# --------------------------------------------------------------------------- café benchmarks
+# Typical ranges for an independent café, as a share of sales. Industry rules of thumb, not a survey:
+#   labour 30-36% (7shifts; Hospitality Growth Advisors), cost of goods 25-35% (Bzz café benchmarks),
+#   prime cost 55-62% (Hospitality Growth Advisors), rent 10-15% (FreshCup; Bizfluent).
+CAFE_RANGES = {
+    "Labour": (30.0, 36.0, "Payroll and payroll taxes"),
+    "Cost of goods": (25.0, 35.0, "Inventory & supplies"),
+    "Prime cost": (55.0, 62.0, "Labour + cost of goods"),
+    "Rent": (10.0, 15.0, "Lease payments"),
+}
+REVENUE_CATEGORIES = ["Sales", "Delivery Payouts", "Catering & Events"]
+
+
+@dataclass
+class Benchmark:
+    name: str
+    pct: float
+    low: float
+    high: float
+    basis: str
+    amount: float          # yearly dollars for this cost
+    status: str            # within / above / below
+    gap: float             # yearly dollars above the top of the range (0 when within or below)
+
+
+def cafe_benchmarks(df: pd.DataFrame, months: int = 12) -> tuple[float, list[Benchmark], str]:
+    """Each cost as a % of sales over the last `months` months, vs typical café ranges."""
+    window = sorted(df["month"].unique())[-months:]
+    sel = df[df["month"].isin(window)]
+    by_cat = sel.groupby("category")["amount"].sum()
+    revenue = float(sum(by_cat.get(c, 0.0) for c in REVENUE_CATEGORIES))
+    labour = float(-(by_cat.get("Payroll", 0.0) + by_cat.get("Payroll Taxes", 0.0)))
+    cogs = float(-by_cat.get("Inventory & Supplies", 0.0))
+    rent = float(-by_cat.get("Rent", 0.0))
+    costs = {"Labour": labour, "Cost of goods": cogs, "Prime cost": labour + cogs, "Rent": rent}
+    rows = []
+    for name, (lo, hi, basis) in CAFE_RANGES.items():
+        amt = costs[name]
+        pct = amt / revenue * 100 if revenue else 0.0
+        status = "above" if pct > hi else "below" if pct < lo else "within"
+        gap = (pct - hi) / 100 * revenue if status == "above" else 0.0
+        rows.append(Benchmark(name, pct, lo, hi, basis, amt, status, gap))
+    period = f"{pd.Period(window[0], 'M'):%b %Y} – {pd.Period(window[-1], 'M'):%b %Y}" if window else ""
+    return revenue, rows, period
 
 
 # --------------------------------------------------------------------------- scenarios
