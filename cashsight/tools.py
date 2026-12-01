@@ -13,6 +13,8 @@ import pandas as pd
 from . import knowledge
 from .data import CATEGORIES, INCOME_CATEGORIES
 from .forecast import Forecast
+from .planning import monthly_payroll as monthly_payroll_cost
+from .planning import scenario_adjustments
 
 
 def _money(x: float) -> float:
@@ -146,12 +148,11 @@ class ToolBox:
         if target < t.index[0] or target > t.index[-1]:
             raise ValueError(f"Month must be within the forecast window "
                              f"{t.index[0].strftime('%Y-%m')} to {t.index[-1].strftime('%Y-%m')}.")
-        hit = (t.index >= target) if recurring else (t.index == target)
-        adj = pd.Series(0.0, index=t.index)
-        adj[hit] = -float(amount)
+        # same engine as the Scenarios tab, so chat answers and the sliders always agree
+        adj = scenario_adjustments(t, self.df, [{"type": "expense", "amount": float(amount),
+                                                 "month": target.strftime("%Y-%m"), "recurring": bool(recurring)}])
         cum = adj.cumsum()
-        payroll = self.df[self.df["category"].isin(["Payroll", "Payroll Taxes"])]
-        monthly_payroll = float(-payroll.groupby("month")["amount"].sum().tail(6).mean()) if len(payroll) else 0.0
+        monthly_payroll = monthly_payroll_cost(self.df)
         result = []
         for idx, r in t.iterrows():
             result.append({
