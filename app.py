@@ -254,7 +254,20 @@ table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; 
   font-variant-numeric: tabular-nums; }
 .sts-eq { color: #B8C0C6; font-size: 0.84rem; margin-top: 6px; }
 .sts-note { color: #8A9096; font-size: 0.8rem; margin: 6px 0 14px; line-height: 1.45; }
-.pk { margin-top: 10px; }
+.pk { margin-top: 8px; }
+.pk-due { color: #6B7178; font-weight: 500; font-size: 0.76rem; margin-left: 6px; }
+.sts-cash { color: #8A9096; font-size: 0.82rem; margin-top: 4px; }
+.sts-cash b { color: #B8C0C6; font-variant-numeric: tabular-nums; }
+.sts-i { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px;
+  border-radius: 50%; border: 1px solid #3A4046; color: #8A9096; font-size: 0.62rem; font-weight: 700;
+  margin-left: 6px; cursor: help; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
+.sts-eq { margin-bottom: 8px; }
+/* benchmarks */
+.bm-track { position: relative; height: 8px; border-radius: 999px; background: #1A1D20; min-width: 160px; }
+.bm-range { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: rgba(0,230,118,0.28); }
+.bm-dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%;
+  transform: translate(-50%, -50%); border: 2px solid #0B0D0F; }
+.bm-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; }
 .pk-top { display: flex; justify-content: space-between; font-size: 0.86rem; }
 .pk-name { color: #F5F7F8; font-weight: 600; }
 .pk-amt { color: #F5F7F8; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -564,6 +577,18 @@ st.markdown(
 tab_dash, tab_fc, tab_sc, tab_cmp, tab_chat, tab_brief, tab_how = st.tabs(
     ["Dashboard", "Forecast", "Scenarios", "Compare", "Ask CashSight", "Briefing", "How it works"])
 
+# --------------------------------------------------------------------------- shared page helpers
+def page_head(title: str, sub: str = "") -> None:
+    st.markdown(f"<div class='page-head'><div class='page-title'>{title}</div>"
+                + (f"<div class='page-sub'>{sub}</div>" if sub else "") + "</div>", unsafe_allow_html=True)
+
+
+def html_table(header: list[str], rows: list[list[str]], first_left: bool = True) -> str:
+    th = "".join(f"<th>{h}</th>" for h in header)
+    trs = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+    return f"<table class='dtable{' fl' if first_left else ''}'><thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table>"
+
+
 # --------------------------------------------------------------------------- insights
 def upcoming_bills(frame: pd.DataFrame, days: int = 30, min_amount: float = 1000.0) -> list[dict]:
     """Project the next date of large recurring payments from their own history (median interval)."""
@@ -668,17 +693,21 @@ with tab_dash:
                                         estimate=True)]
         top = max([p.amount for p in rows] + [1.0])
         bars = "".join(
-            f"<div class='pk'><div class='pk-top'><span class='pk-name'>{_html.escape(p.name)}"
-            f"{' <span class=pk-est>est.</span>' if p.estimate else ''}</span>"
+            f"<div class='pk' title='{_html.escape(p.note)}'><div class='pk-top'><span class='pk-name'>"
+            f"{_html.escape(p.name)}{' <span class=pk-est>est.</span>' if p.estimate else ''}"
+            f"<span class='pk-due'>· {_html.escape(p.due)}</span></span>"
             f"<span class='pk-amt'>{money(p.amount)}</span></div>"
-            f"<div class='pk-bar'><div style='width:{max(p.amount / top * 100, 2):.1f}%'></div></div>"
-            f"<div class='pk-sub'>Due {_html.escape(p.due)} · {_html.escape(p.note)}</div></div>" for p in rows)
+            f"<div class='pk-bar'><div style='width:{max(p.amount / top * 100, 2):.1f}%'></div></div></div>"
+            for p in rows)
+        tip = ("The big number includes expected sales for the next 14 days, based on each weekday's average "
+               "takings over the last 8 weeks. The cash-only figure counts today's bank balance only.")
         st.markdown(
-            f"<div class='sts'><div class='found-k'>Safe to spend · next {sts.days} days</div>"
+            f"<div class='sts'><div class='found-k'>Safe to spend · next {sts.days} days "
+            f"<span class='sts-i' title=\"{_html.escape(tip)}\">i</span></div>"
             f"<div class='sts-val' style='color:{safe_c}'>{money(sts.safe)}</div>"
-            f"<div class='sts-eq'>{money(sts.balance)} in the bank + {money(sts.expected_in)} expected takings "
+            f"<div class='sts-cash'>Cash only, before expected sales: <b>{money(sts.cash_only)}</b></div>"
+            f"<div class='sts-eq'>{money(sts.balance)} in the bank + {money(sts.expected_in)} expected sales "
             f"<span class='pk-est'>est.</span> − {money(sts.set_aside)} set aside</div>"
-            f"<div class='sts-note'>{'What is left after setting aside payroll, rent and taxes coming due, running costs and a safety buffer.' if sts.safe >= 0 else 'Upcoming commitments exceed cash plus expected takings: hold discretionary spending.'}</div>"
             f"<div class='pk-list'>{bars}</div></div>", unsafe_allow_html=True)
     with a_col:
         al = PL.alerts(df)
@@ -701,6 +730,34 @@ with tab_dash:
             f"<div class='found-head'>{_html.escape(hd)}</div><div class='found-body'>{_html.escape(bd)}</div></div>"
             for k, hd, bd, t in findings(df, hist, table)) + "</div></div>", unsafe_allow_html=True)
     st.write("")
+
+    # ---- café benchmarks (share of sales vs typical café ranges)
+    rev12, bms, bm_period = PL.cafe_benchmarks(df)
+    if rev12 > 0:
+        st_c = {"within": (IN_COLOR, "rgba(0,230,118,0.12)", "Within range"),
+                "above": ("#FFB020", "rgba(255,176,32,0.12)", "Above range"),
+                "below": ("#8AB4FF", "rgba(138,180,255,0.12)", "Below range")}
+        bm_rows = []
+        for b in bms:
+            scale = max(b.high * 1.5, b.pct * 1.1)
+            col, bg, lbl = st_c[b.status]
+            track = (f"<div class='bm-track'><div class='bm-range' style='left:{b.low / scale * 100:.1f}%;"
+                     f"width:{(b.high - b.low) / scale * 100:.1f}%'></div><div class='bm-dot' style='left:"
+                     f"{min(b.pct / scale, 1) * 100:.1f}%;background:{col}'></div></div>")
+            bm_rows.append([f"<b>{b.name}</b><div class='tx-cat'>{_html.escape(b.basis)}</div>",
+                            f"<b>{b.pct:.1f}%</b>", f"{b.low:.0f}–{b.high:.0f}%", track,
+                            f"<span class='bm-pill' style='color:{col};background:{bg}'>{lbl}</span>",
+                            f"{money(b.gap)}/yr" if b.gap else "<span class='muted'>—</span>"])
+        with st.container(border=True):
+            st.markdown(f"<div class='section'>Café benchmarks <span class='section-sub'>· share of sales, "
+                        f"{bm_period} · sales {short_money(rev12)}</span></div>", unsafe_allow_html=True)
+            st.markdown(html_table(["", "Blue Bean" if mode != "own" else "Yours", "Typical café", "",
+                                    "Status", "Gap to typical"], bm_rows), unsafe_allow_html=True)
+            st.markdown("<div class='meta-line'>Typical ranges are rules of thumb for independent cafés from industry "
+                        "sources (7shifts, Hospitality Growth Advisors, Bzz café benchmarks, FreshCup). Gap to "
+                        "typical = cost above the top of the range, per year at current sales.</div>",
+                        unsafe_allow_html=True)
+        st.write("")
 
     last12 = hist.tail(12)
     daily = df.groupby(df["date"].dt.normalize())["balance"].last()
@@ -835,16 +892,6 @@ with tab_dash:
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 # --------------------------------------------------------------------------- forecast
-def page_head(title: str, sub: str = "") -> None:
-    st.markdown(f"<div class='page-head'><div class='page-title'>{title}</div>"
-                + (f"<div class='page-sub'>{sub}</div>" if sub else "") + "</div>", unsafe_allow_html=True)
-
-
-def html_table(header: list[str], rows: list[list[str]], first_left: bool = True) -> str:
-    th = "".join(f"<th>{h}</th>" for h in header)
-    trs = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
-    return f"<table class='dtable{' fl' if first_left else ''}'><thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table>"
-
 
 def forecast_figure(series: list[tuple], height: int = 420) -> go.Figure:
     """series: (history_df, table_df, line_color, band_rgba, label_suffix, history_color)"""
