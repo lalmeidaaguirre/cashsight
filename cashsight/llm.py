@@ -1,0 +1,219 @@
+"""Claude integration: transaction labelling, the tool-calling analyst chat, and the monthly briefing.
+
+Design rule: Claude never invents a number. Every figure comes from a tool in
+tools.py (pandas + the forecast model); Claude decides which tools to call,
+reads the results, explains them and recommends actions.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+
+import anthropic
+import pandas as pd
+
+from .data import CATEGORIES
+from .tools import TOOL_SCHEMAS, ToolBox
+
+MODEL = "claude-opus-5-5"
+BETAS = ["server-side-fallback-2026-07-01"]  # if a request is declined, the API retries it on a fallback model
+MAX_TOOL_ROUNDS = 8
+
+
+def get_client(api_key: str | None = None) -> anthropic.Anthropic | None:
+    key = api_key or os.environ.get("ANTHROPIC_API_KEY")
+    return anthropic.Anthropic(api_key=key) if key else None
+
+
+def _text_of(response) -> str:
+    return "\n".join(b.text for b in response.content if b.type == "text").strip()
+
+
+# --------------------------------------------------------------------------- categorization
+CATEGORIZE_PROMPT = """You label bank transactions for a small business (a cafe).
+For each description key below, return a clean, human-readable merchant name and the single best category.
+Description keys have reference numbers removed. Income is money in; everything else is an expense.
+Hints: "CHK" means a paper check; "POS PURCHASE" is a card purchase; Venmo payments received from people for catering are Catering & Events;
+an SBA loan payment is Loan Payments; a city permit is Licenses & Permits; restaurant supply stores are Inventory & Supplies unless it is clearly a repair.
+
+Description keys (one per line, with whether money came in or went out):
+{lines}"""
+
+
+def categorize_keys(client: anthropic.Anthropic, keys_with_sign: dict[str, str]) -> dict[str, dict]:
+    """Label unknown merchants in ONE call. Returns {key: {"merchant", "category"}}."""
+    if not keys_with_sign:
+        return {}
+    lines = "\n".join(f"- {k}  [{sign}]" for k, sign in keys_with_sign.items())
+    schema = {
+        "type": "object",
+        "properties": {
+            "labels": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": {"type": "string"},
+                        "merchant": {"type": "string"},
+                        "category": {"type": "string", "enum": CATEGORIES},
+                    },
+                    "required": ["key", "merchant", "category"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["labels"],
+        "additionalProperties": False,
+    }
+    response = client.beta.messages.create(
+        model=MODEL,
+        max_tokens=16000,
+        betas=BETAS,
+        fallbacks="default",
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+        messages=[{"role": "user", "content": CATEGORIZE_PROMPT.format(lines=lines)}],
+    )
+    if response.stop_reason == "refusal":
+        return {}
+    data = json.loads(_text_of(response))
+    return {item["key"]: {"merchant": item["merchant"], "category": item["category"]}
+            for item in data["labels"] if item["key"] in keys_with_sign}
+
+
+# --------------------------------------------------------------------------- chat
+SYSTEM_PROMPT = """You are CashSight, a cash-flow analyst for the owner of a small business.
+The owner is busy and not an accountant. Answer in plain English, short and specific.
+
+How you work:
+- Every dollar figure, date and percentage you state must come from a tool result in this conversation. Never estimate or do mental math on numbers you did not get from a tool; if you need a number, call a tool. If no tool can give it, say so.
+- The books run from {data_from} to {data_to}. "This month" or "last month" means the latest full month in the data; "next month" means the first forecast month ({first_forecast}). Forecast months available: {first_forecast} to {last_forecast}.
+- For questions about the future (can we afford, will we be short, should we hire), use get_forecast and what_if. Mention the bad-case balance (the low end of the range), not only the expected one, and compare it with a month of payroll.
+- For rules, deadlines, taxes or general guidance, call search_knowledge_base and cite the note's source in brackets, for example [IRS, Estimated tax FAQ]. If the knowledge base has nothing relevant, say it is general guidance.
+- Lead with the direct answer (yes / no / it depends, plus the key number), then 2 to 4 short bullets of reasoning, then one concrete recommendation.
+- Round money to whole dollars. Format months like "March 2027".
+- You are not a tax advisor; for tax filing decisions, suggest confirming with a CPA in one short line, only when relevant."""
+
+
+@dataclass
+class ChatResult:
+    text: str
+    tool_calls: list[dict] = field(default_factory=list)
+    stop_reason: str = ""
+
+
+def system_prompt_for(tb: ToolBox) -> str:
+    fc = tb.fc.table
+    return SYSTEM_PROMPT.format(
+        data_from=tb.df["date"].min().strftime("%B %d, %Y"),
+        data_to=tb.df["date"].max().strftime("%B %d, %Y"),
+        first_forecast=fc.index[0].strftime("%B %Y"),
+        last_forecast=fc.index[-1].strftime("%B %Y"),
+    )
+
+
+def chat(client: anthropic.Anthropic, tb: ToolBox, messages: list, effort: str = "medium") -> ChatResult:
+    """Run one user turn to completion. `messages` is mutated in place (full API history)."""
+    trace: list[dict] = []
+    system = system_prompt_for(tb)
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = client.beta.messages.create(
+            model=MODEL,
+            max_tokens=16000,
+            betas=BETAS,
+            fallbacks="default",
+            system=system,
+            tools=TOOL_SCHEMAS,
+            output_config={"effort": effort},
+            messages=messages,
+        )
+        messages.append({"role": "assistant", "content": response.content})
+
+        if response.stop_reason == "refusal":
+            return ChatResult("Sorry, I can't help with that request. Try asking about the business's cash flow.",
+                              trace, "refusal")
+        if response.stop_reason == "pause_turn":
+            continue
+        if response.stop_reason != "tool_use":
+            text = _text_of(response)
+            if response.stop_reason == "max_tokens":
+                text += "\n\n_(Answer cut off. Try a narrower question.)_"
+            return ChatResult(text, trace, response.stop_reason)
+
+        results = []
+        for block in response.content:
+            if block.type != "tool_use":
+                continue
+            try:
+                output = tb.run(block.name, dict(block.input))
+                trace.append({"tool": block.name, "input": dict(block.input), "output": output})
+                results.append({"type": "tool_result", "tool_use_id": block.id, "content": json.dumps(output)})
+            except Exception as exc:  # report tool errors back to Claude so it can recover
+                trace.append({"tool": block.name, "input": dict(block.input), "error": str(exc)})
+                results.append({"type": "tool_result", "tool_use_id": block.id,
+                                "content": f"Error: {exc}", "is_error": True})
+        messages.append({"role": "user", "content": results})
+
+    return ChatResult("I needed too many steps for that one. Try splitting it into smaller questions.",
+                      trace, "too_many_rounds")
+
+
+# --------------------------------------------------------------------------- briefing
+BRIEFING_PROMPT = """Write this month's cash-flow briefing for the owner, using ONLY the data below.
+
+Format (Markdown, under 300 words):
+### Where you stand
+2 to 3 sentences: current balance, how last month went, and how it compared with the same month last year.
+### What's coming
+3 bullets on the next 3 months from the forecast, including the lowest bad-case balance and when it happens.
+### Worth a look
+Up to 2 bullets: unusual charges or recurring costs worth checking.
+### Do this now
+Exactly 3 numbered, concrete actions with dollar amounts and dates. Cite knowledge-base sources in brackets when a rule is involved.
+
+DATA:
+{data}"""
+
+
+def briefing(client: anthropic.Anthropic, tb: ToolBox) -> tuple[str, dict]:
+    hist = tb.fc.history
+    last = hist.index[-1]
+    same_last_year = last - pd.DateOffset(years=1)
+    data = {
+        "overview": tb.get_overview(),
+        "last_month_vs_same_month_last_year": tb.compare_periods(
+            same_last_year.strftime("%Y-%m"), same_last_year.strftime("%Y-%m"),
+            last.strftime("%Y-%m"), last.strftime("%Y-%m")),
+        "recent_months": tb.get_monthly_summary(start_month=(last - pd.DateOffset(months=5)).strftime("%Y-%m")),
+        "forecast": tb.get_forecast(3),
+        "unusual": tb.find_unusual_transactions(3),
+        "recurring": tb.get_recurring_charges(),
+        "knowledge_base": tb.search_knowledge_base("slow season cash reserve payroll cushion")["results"]
+                          + tb.search_knowledge_base("estimated tax payment due dates")["results"][:1],
+    }
+    response = client.beta.messages.create(
+        model=MODEL,
+        max_tokens=16000,
+        betas=BETAS,
+        fallbacks="default",
+        system=system_prompt_for(tb),
+        output_config={"effort": "medium"},
+        messages=[{"role": "user", "content": BRIEFING_PROMPT.format(data=json.dumps(data, indent=1))}],
+    )
+    if response.stop_reason == "refusal":
+        return "The briefing couldn't be generated this time. Try again.", data
+    return _text_of(response), data
+
+
+def friendly_error(exc: Exception) -> str:
+    """Turn SDK errors into a short message for the UI (most specific first)."""
+    if isinstance(exc, anthropic.AuthenticationError):
+        return "The Anthropic API key was rejected. Check the key in the app's secrets."
+    if isinstance(exc, anthropic.RateLimitError):
+        return "The AI service is busy (rate limit). Wait a few seconds and try again."
+    if isinstance(exc, anthropic.APIStatusError):
+        return f"The AI service returned an error ({exc.status_code}). Try again in a moment."
+    if isinstance(exc, anthropic.APIConnectionError):
+        return "Couldn't reach the AI service. Check the internet connection."
+    return f"Something went wrong: {exc}"
