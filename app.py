@@ -6,8 +6,10 @@ Needs ANTHROPIC_API_KEY in the environment or in .streamlit/secrets.toml.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -31,53 +33,53 @@ SUGGESTED = [
     "Which recurring costs could we cut?",
     "What would hiring a part-time barista at $1,800 a month from February do to our cash?",
 ]
-INK, IN_COLOR, OUT_COLOR, ACCENT = "#F5F7F8", "#00E676", "#FF5A5F", "#00E676"
-MUTED, CARD, LINE = "#8A9096", "#0E1012", "#1C1F22"
+INK, IN_COLOR, OUT_COLOR, ACCENT = "#14231C", "#1E6B46", "#B2362B", "#1E6B46"
+MUTED, CARD, LINE = "#5E6B63", "#F4F6F1", "#D5DDD4"
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-html, body, .stApp, [class*="st-"], button, input, textarea { font-family: 'Inter', sans-serif !important; }
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap');
+html, body, .stApp, [class*="st-"], button, input, textarea { font-family: 'IBM Plex Sans', system-ui, sans-serif !important; }
 [data-testid="stIconMaterial"], .material-symbols-rounded { font-family: 'Material Symbols Rounded' !important; }
 .stApp {
   background:
-    radial-gradient(1100px 520px at 70% -120px, rgba(0,230,118,0.10), transparent 60%),
-    radial-gradient(900px 600px at -10% 110%, rgba(80,120,255,0.06), transparent 60%),
-    #050607;
+    radial-gradient(1100px 520px at 70% -120px, rgba(30,107,70,0.10), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(44,90,135,0.06), transparent 60%),
+    #E4EBE3;
 }
 header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stAppDeployButton"], [data-testid="stDecoration"] { display: none; }
 .block-container { max-width: 1180px; padding-top: 2.2rem; }
-[data-testid="stSidebar"] { background: #070809; border-right: 1px solid #1C1F22; }
+[data-testid="stSidebar"] { background: #DCE4DA; border-right: 1px solid #DDE4DC; }
 
 /* pill tabs */
 [role="tablist"] { gap: 8px !important; border-bottom: none !important; box-shadow: none !important;
   margin-bottom: 10px; flex-wrap: wrap; }
 [role="tablist"]::after, [role="tablist"]::before { display: none !important; background: transparent !important; }
 .react-aria-SelectionIndicator { display: none !important; }
-[role="tablist"] { background: linear-gradient(180deg, #121417, #0B0C0E); border: 1px solid #1E2226;
+[role="tablist"] { background: linear-gradient(180deg, #F7F9F5, #EBF0E9); border: 1px solid #D3DBD2;
   border-radius: 999px; padding: 5px; width: fit-content; max-width: 100%;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.05); }
+  box-shadow: 0 6px 16px -8px rgba(20,35,28,0.25), inset 0 1px 0 rgba(255,255,255,0.9); }
 [role="tab"] { background: transparent !important; border-radius: 999px !important; padding: 8px 16px !important;
   height: auto !important; border: none !important; box-shadow: none !important; transition: all .18s ease; }
-[role="tab"] p { color: #8A9096 !important; font-weight: 600 !important; }
-[role="tab"]:hover { background: rgba(255,255,255,0.04) !important; }
-[role="tab"]:hover p { color: #F5F7F8 !important; }
-[role="tab"][aria-selected="true"] { background: linear-gradient(180deg, #2BF08C, #00C864) !important;
-  box-shadow: 0 4px 16px rgba(0,230,118,0.28), inset 0 1px 0 rgba(255,255,255,0.35) !important; }
-[role="tab"][aria-selected="true"] p { color: #021a0c !important; }
+[role="tab"] p { color: #5E6B63 !important; font-weight: 600 !important; }
+[role="tab"]:hover { background: rgba(20,35,28,0.05) !important; }
+[role="tab"]:hover p { color: #14231C !important; }
+[role="tab"][aria-selected="true"] { background: linear-gradient(180deg, #2A7D55, #1E6B46) !important;
+  box-shadow: 0 4px 16px rgba(30,107,70,0.28), inset 0 1px 0 rgba(255,255,255,0.22) !important; }
+[role="tab"][aria-selected="true"] p { color: #FFFFFF !important; }
 [data-baseweb="tab-highlight"], [data-baseweb="tab-border"] { display: none; }
 
 /* cards & panels: soft gradient, top highlight, drop shadow */
 [data-testid="stMetric"], [data-testid="stVerticalBlockBorderWrapper"], [data-testid="stExpander"] details {
-  background: linear-gradient(180deg, rgba(24,27,31,0.92), rgba(12,13,15,0.92)) !important;
-  border: 1px solid #1E2226 !important; border-radius: 20px !important;
-  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), 0 2px 6px rgba(0,0,0,0.35),
-              inset 0 1px 0 rgba(255,255,255,0.06) !important; }
+  background: linear-gradient(180deg, #FBFCF9, #F2F5F0) !important;
+  border: 1px solid #D3DBD2 !important; border-radius: 20px !important;
+  box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), 0 1px 2px rgba(20,35,28,0.10),
+              inset 0 1px 0 rgba(255,255,255,0.9) !important; }
 [data-testid="stMetric"] { padding: 18px 22px; transition: transform .18s ease, border-color .18s ease; }
-[data-testid="stMetric"]:hover { transform: translateY(-2px); border-color: #2A3036 !important; }
+[data-testid="stMetric"]:hover { transform: translateY(-2px); border-color: #C3CDC3 !important; }
 [data-testid="stVerticalBlockBorderWrapper"] { padding: 6px 8px; }
-[data-testid="stMetricLabel"] p { color: #8A9096 !important; font-weight: 500; font-size: 0.85rem; }
+[data-testid="stMetricLabel"] p { color: #5E6B63 !important; font-weight: 500; font-size: 0.85rem; }
 [data-testid="stMetricValue"] { font-weight: 700; letter-spacing: -0.02em; }
 [data-testid="stMetricValue"] > div { font-size: clamp(1.35rem, 1.9vw, 2.25rem) !important; overflow: visible !important;
   text-overflow: clip !important; }
@@ -85,207 +87,207 @@ header[data-testid="stHeader"] { background: transparent; }
   white-space: normal !important; overflow: visible !important; text-overflow: clip !important; max-width: 100%;
   height: auto !important; }
 .stButton button, .stDownloadButton button { border-radius: 999px; font-weight: 600;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06); }
-[data-testid="stBaseButton-primary"] { background: linear-gradient(180deg, #2BF08C, #00C864) !important;
-  color: #021a0c !important; border: none !important; padding: 0.6rem 1rem !important;
-  box-shadow: 0 6px 20px rgba(0,230,118,0.25), inset 0 1px 0 rgba(255,255,255,0.35) !important; }
-[data-testid="stBaseButton-primary"] p { color: #021a0c !important; font-weight: 700; }
+  box-shadow: 0 2px 6px rgba(20,35,28,0.10), inset 0 1px 0 rgba(255,255,255,0.9); }
+[data-testid="stBaseButton-primary"] { background: linear-gradient(180deg, #2A7D55, #1E6B46) !important;
+  color: #FFFFFF !important; border: none !important; padding: 0.6rem 1rem !important;
+  box-shadow: 0 6px 20px rgba(30,107,70,0.25), inset 0 1px 0 rgba(255,255,255,0.22) !important; }
+[data-testid="stBaseButton-primary"] p { color: #FFFFFF !important; font-weight: 700; }
 [data-testid="stBaseButton-primary"]:hover { filter: brightness(1.06); transform: translateY(-1px); }
-[data-testid="stFileUploaderDropzone"] { background: linear-gradient(180deg, #15181B, #0D0F11); border-radius: 14px;
-  border: 1px dashed #2A3036; }
+[data-testid="stFileUploaderDropzone"] { background: linear-gradient(180deg, #FBFCF9, #F0F3EE); border-radius: 14px;
+  border: 1px dashed #C3CDC3; }
 [data-testid="stDataFrame"] { border-radius: 14px; overflow: hidden; }
 [data-testid="stSidebar"] [data-testid="stAlert"] { border-radius: 14px; }
 [data-testid="stPlotlyChart"] { background: transparent; }
 
 /* range pills */
-[data-testid="stButtonGroup"] button { border-radius: 999px !important; border: 1px solid #1E2226 !important;
-  background: transparent !important; color: #8A9096 !important; font-weight: 600; padding: 4px 14px; }
+[data-testid="stButtonGroup"] button { border-radius: 999px !important; border: 1px solid #D3DBD2 !important;
+  background: transparent !important; color: #5E6B63 !important; font-weight: 600; padding: 4px 14px; }
 [data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[kind*="Active"] {
-  background: rgba(0,230,118,0.12) !important; color: #2BF08C !important; border-color: rgba(0,230,118,0.45) !important;
-  box-shadow: 0 0 14px rgba(0,230,118,0.18); }
+  background: rgba(30,107,70,0.12) !important; color: #1E6B46 !important; border-color: rgba(30,107,70,0.45) !important;
+  box-shadow: 0 0 14px rgba(30,107,70,0.18); }
 
 /* hero */
-.hero-label { color: #8A9096; font-size: 0.95rem; font-weight: 500; margin-bottom: 2px; }
+.hero-label { color: #5E6B63; font-size: 0.95rem; font-weight: 500; margin-bottom: 2px; }
 .hero-value { font-size: 3.4rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1.05;
-  background: linear-gradient(180deg, #FFFFFF 30%, #B9C0C6); -webkit-background-clip: text; background-clip: text;
-  color: transparent; text-shadow: 0 6px 30px rgba(0,230,118,0.10); }
+  background: linear-gradient(180deg, #14231C 30%, #14231C); -webkit-background-clip: text; background-clip: text;
+  color: transparent; text-shadow: 0 6px 30px rgba(30,107,70,0.10); }
 .hero-delta { display: inline-block; font-size: 0.95rem; font-weight: 600; margin-top: 10px; padding: 4px 12px;
   border-radius: 999px; }
-.hero-delta span { color: #8A9096; font-weight: 500; }
-.section { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; margin: 6px 0 8px; color: #F5F7F8; }
+.hero-delta span { color: #5E6B63; font-weight: 500; }
+.section { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; margin: 6px 0 8px; color: #14231C; }
 
 /* activity feed */
 .feed-row { display: flex; justify-content: space-between; align-items: center; padding: 13px 4px;
-  border-bottom: 1px solid #1C1F22; }
-.feed-name { font-weight: 600; color: #F5F7F8; }
-.feed-sub { color: #8A9096; font-size: 0.82rem; margin-top: 2px; }
+  border-bottom: 1px solid #DDE4DC; }
+.feed-name { font-weight: 600; color: #14231C; }
+.feed-sub { color: #5E6B63; font-size: 0.82rem; margin-top: 2px; }
 .feed-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 12px; }
 
 /* full transaction list */
-.section-sub { color: #8A9096; font-size: 0.8rem; font-weight: 500; }
+.section-sub { color: #5E6B63; font-size: 0.8rem; font-weight: 500; }
 .tx-wrap { -webkit-mask-image: linear-gradient(180deg, #000 92%, transparent);
   mask-image: linear-gradient(180deg, #000 92%, transparent); max-height: 380px; overflow-y: auto; border-radius: 12px; scrollbar-width: thin;
-  scrollbar-color: #2A3036 transparent; }
+  scrollbar-color: #C3CDC3 transparent; }
 table.tx { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-table.tx tr { border-bottom: 1px solid #1C1F22; transition: background .15s ease; }
-table.tx tr:hover { background: rgba(255,255,255,0.03); }
+table.tx tr { border-bottom: 1px solid #DDE4DC; transition: background .15s ease; }
+table.tx tr:hover { background: rgba(20,35,28,0.04); }
 table.tx td { padding: 10px 6px; border: none; vertical-align: middle; }
-.tx-date { color: #8A9096; white-space: nowrap; width: 56px; }
-.tx-name { color: #F5F7F8; font-weight: 600; }
-.tx-cat { color: #8A9096; font-size: 0.78rem; margin-top: 1px; }
+.tx-date { color: #5E6B63; white-space: nowrap; width: 56px; }
+.tx-name { color: #14231C; font-weight: 600; }
+.tx-cat { color: #5E6B63; font-size: 0.78rem; margin-top: 1px; }
 .tx-amt { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* layout scale: wider canvas on large screens / projectors */
 @media (min-width: 1600px) { .block-container { max-width: 1340px; } }
 .hero-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
 .hero-row .hero-delta { margin-top: 0; }
-.hero-note { color: #8A9096; font-size: 0.85rem; }
+.hero-note { color: #5E6B63; font-size: 0.85rem; }
 
 /* sidebar */
-.brand { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.03em; color: #F5F7F8; line-height: 1.1; }
-.brand span { color: #00E676; }
-.side-tag { color: #8A9096; font-size: 0.82rem; margin: 4px 0 22px; }
-.side-label { color: #6B7178; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+.brand { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.03em; color: #14231C; line-height: 1.1; }
+.brand span { color: #1E6B46; }
+.side-tag { color: #5E6B63; font-size: 0.82rem; margin: 4px 0 22px; }
+.side-label { color: #6F7C74; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
   margin: 18px 0 8px; }
 [data-testid="stSidebar"] [data-testid="stRadio"] label p { font-weight: 600; }
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,
 [data-testid="stSidebar"] [data-testid="stRadio"] [data-testid="stMarkdownContainer"] + div p { font-size: 0.76rem; }
-.side-hint { color: #6B7178; font-size: 0.74rem; margin-top: -6px; }
-.file-chip { background: linear-gradient(180deg, #15181B, #0D0F11); border: 1px solid #23282D; border-radius: 12px;
-  padding: 10px 12px; margin-bottom: 8px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.04); }
-.file-name { color: #F5F7F8; font-weight: 600; font-size: 0.85rem; word-break: break-all; }
-.file-meta { color: #8A9096; font-size: 0.74rem; margin-top: 2px; }
-.ai-status { display: flex; align-items: center; gap: 8px; color: #B8C0C6; font-size: 0.8rem; margin-top: 26px;
-  padding-top: 16px; border-top: 1px solid #1C1F22; }
+.side-hint { color: #6F7C74; font-size: 0.74rem; margin-top: -6px; }
+.file-chip { background: linear-gradient(180deg, #FBFCF9, #F0F3EE); border: 1px solid #D3DBD2; border-radius: 12px;
+  padding: 10px 12px; margin-bottom: 8px; box-shadow: inset 0 1px 0 rgba(20,35,28,0.05); }
+.file-name { color: #14231C; font-weight: 600; font-size: 0.85rem; word-break: break-all; }
+.file-meta { color: #5E6B63; font-size: 0.74rem; margin-top: 2px; }
+.ai-status { display: flex; align-items: center; gap: 8px; color: #33433A; font-size: 0.8rem; margin-top: 26px;
+  padding-top: 16px; border-top: 1px solid #DDE4DC; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-.side-foot { color: #5B6168; font-size: 0.72rem; margin-top: 10px; }
-.imp { background: linear-gradient(180deg, rgba(0,230,118,0.08), rgba(0,230,118,0.02)); border: 1px solid rgba(0,230,118,0.25);
-  border-radius: 14px; padding: 12px 14px; font-size: 0.78rem; color: #B8C0C6; line-height: 1.45; margin-top: 10px; }
-.imp-head { display: flex; justify-content: space-between; font-weight: 700; color: #F5F7F8; margin-bottom: 4px; }
+.side-foot { color: #8D9991; font-size: 0.72rem; margin-top: 10px; }
+.imp { background: linear-gradient(180deg, rgba(30,107,70,0.08), rgba(30,107,70,0.02)); border: 1px solid rgba(30,107,70,0.25);
+  border-radius: 14px; padding: 12px 14px; font-size: 0.78rem; color: #33433A; line-height: 1.45; margin-top: 10px; }
+.imp-head { display: flex; justify-content: space-between; font-weight: 700; color: #14231C; margin-bottom: 4px; }
 .imp-lead { margin-bottom: 4px; }
 .imp-row { padding-left: 12px; position: relative; margin-top: 3px; }
 .imp-row::before { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%;
-  background: #2BF08C; }
-.imp-sep { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); color: #F5F7F8;
+  background: #1E6B46; }
+.imp-sep { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(20,35,28,0.10); color: #14231C;
   font-weight: 600; }
 .imp-rec { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; }
 
 /* header + pages */
 .topbar { display: flex; justify-content: space-between; align-items: center; margin: 0 0 18px; gap: 16px; }
-.biz { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; color: #F5F7F8; }
-.biz-sub { color: #8A9096; font-size: 0.85rem; margin-top: 2px; }
-.pill { border: 1px solid rgba(0,230,118,0.35); background: rgba(0,230,118,0.08); color: #2BF08C; border-radius: 999px;
+.biz { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; color: #14231C; }
+.biz-sub { color: #5E6B63; font-size: 0.85rem; margin-top: 2px; }
+.pill { border: 1px solid rgba(30,107,70,0.35); background: rgba(30,107,70,0.08); color: #1E6B46; border-radius: 999px;
   padding: 6px 14px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; max-width: 45%; overflow: hidden;
   text-overflow: ellipsis; }
 .page-head { margin: 4px 0 18px; }
-.page-title { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; color: #F5F7F8; }
-.page-sub { color: #8A9096; font-size: 0.88rem; margin-top: 4px; max-width: 900px; line-height: 1.5; }
-.meta-line { color: #6B7178; font-size: 0.78rem; margin-top: 10px; }
-.body-muted { color: #8A9096; font-size: 0.9rem; line-height: 1.55; }
-.muted { color: #6B7178; }
+.page-title { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; color: #14231C; }
+.page-sub { color: #5E6B63; font-size: 0.88rem; margin-top: 4px; max-width: 900px; line-height: 1.5; }
+.meta-line { color: #6F7C74; font-size: 0.78rem; margin-top: 10px; }
+.body-muted { color: #5E6B63; font-size: 0.9rem; line-height: 1.55; }
+.muted { color: #6F7C74; }
 .empty { margin: 48px auto; max-width: 640px; text-align: center; padding: 40px 36px; border-radius: 22px;
-  background: linear-gradient(180deg, rgba(24,27,31,0.92), rgba(12,13,15,0.92)); border: 1px solid #1E2226;
-  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
-.empty-title { font-size: 1.35rem; font-weight: 800; color: #F5F7F8; letter-spacing: -0.01em; }
-.empty-body { color: #8A9096; font-size: 0.92rem; margin-top: 10px; line-height: 1.6; }
-.empty-body b { color: #F5F7F8; }
-.offline { display: flex; align-items: center; gap: 10px; color: #B8C0C6; font-size: 0.86rem; padding: 12px 16px;
-  border: 1px solid #23282D; border-radius: 14px; background: #0D0F11; margin-bottom: 14px; }
+  background: linear-gradient(180deg, #FBFCF9, #F2F5F0); border: 1px solid #D3DBD2;
+  box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), 0 1px 2px rgba(20,35,28,0.10), inset 0 1px 0 rgba(255,255,255,0.9); }
+.empty-title { font-size: 1.35rem; font-weight: 800; color: #14231C; letter-spacing: -0.01em; }
+.empty-body { color: #5E6B63; font-size: 0.92rem; margin-top: 10px; line-height: 1.6; }
+.empty-body b { color: #14231C; }
+.offline { display: flex; align-items: center; gap: 10px; color: #33433A; font-size: 0.86rem; padding: 12px 16px;
+  border: 1px solid #D3DBD2; border-radius: 14px; background: #F0F3EE; margin-bottom: 14px; }
 
 /* data tables */
 table.dtable { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
-table.dtable th { color: #6B7178; font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em;
-  text-align: right; padding: 8px 10px; border-bottom: 1px solid #23282D; white-space: nowrap; }
-table.dtable td { text-align: right; padding: 11px 10px; border-bottom: 1px solid #1A1D20; color: #D9DEE2;
+table.dtable th { color: #6F7C74; font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em;
+  text-align: right; padding: 8px 10px; border-bottom: 1px solid #D3DBD2; white-space: nowrap; }
+table.dtable td { text-align: right; padding: 11px 10px; border-bottom: 1px solid #E2E8E0; color: #2A3A31;
   white-space: nowrap; }
 table.dtable tr:last-child td { border-bottom: none; }
-table.dtable tbody tr:hover { background: rgba(255,255,255,0.025); }
-table.dtable.fl th:first-child, table.dtable.fl td:first-child { text-align: left; color: #F5F7F8; white-space: normal; }
+table.dtable tbody tr:hover { background: rgba(20,35,28,0.035); }
+table.dtable.fl th:first-child, table.dtable.fl td:first-child { text-align: left; color: #14231C; white-space: normal; }
 table.dtable.kf td:first-child { white-space: nowrap; }
 table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; }
 
 /* forecast vs actual */
 .fva { display: flex; gap: 28px; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  padding: 22px 26px; border-radius: 20px; border: 1px solid rgba(0,230,118,0.28);
-  background: radial-gradient(600px 160px at 85% 0%, rgba(0,230,118,0.10), transparent 70%),
-              linear-gradient(180deg, rgba(24,27,31,0.95), rgba(12,13,15,0.95));
-  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
-.fva-k { color: #8A9096; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  padding: 22px 26px; border-radius: 20px; border: 1px solid rgba(30,107,70,0.28);
+  background: radial-gradient(600px 160px at 85% 0%, rgba(30,107,70,0.10), transparent 70%),
+              linear-gradient(180deg, #FBFCF9, #F2F5F0);
+  box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), 0 1px 2px rgba(20,35,28,0.10), inset 0 1px 0 rgba(255,255,255,0.9); }
+.fva-k { color: #5E6B63; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .fva-nums { display: flex; gap: 36px; margin-top: 10px; flex-wrap: wrap; }
-.fva-l { color: #8A9096; font-size: 0.8rem; }
-.fva-v { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; color: #F5F7F8; font-variant-numeric: tabular-nums; }
-.fva-v.sm { font-size: 1.4rem; color: #B8C0C6; margin-top: 6px; }
+.fva-l { color: #5E6B63; font-size: 0.8rem; }
+.fva-v { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; color: #14231C; font-variant-numeric: tabular-nums; }
+.fva-v.sm { font-size: 1.4rem; color: #33433A; margin-top: 6px; }
 .fva-right { min-width: 300px; flex: 1; max-width: 440px; }
 .fva-badge { display: inline-block; border: 1px solid; border-radius: 999px; padding: 5px 14px; font-weight: 700;
   font-size: 0.85rem; margin-bottom: 16px; }
-.fva-track { position: relative; height: 10px; border-radius: 999px; background: #1A1D20; }
+.fva-track { position: relative; height: 10px; border-radius: 999px; background: #E2E8E0; }
 .fva-band { position: absolute; inset: 0; border-radius: 999px;
-  background: linear-gradient(90deg, rgba(0,230,118,0.10), rgba(0,230,118,0.35), rgba(0,230,118,0.10)); }
-.fva-tick { position: absolute; top: -5px; width: 2px; height: 20px; background: #8A9096; transform: translateX(-1px); }
+  background: linear-gradient(90deg, rgba(30,107,70,0.10), rgba(30,107,70,0.35), rgba(30,107,70,0.10)); }
+.fva-tick { position: absolute; top: -5px; width: 2px; height: 20px; background: #5E6B63; transform: translateX(-1px); }
 .fva-dot { position: absolute; top: 50%; width: 18px; height: 18px; border-radius: 50%; transform: translate(-50%, -50%);
-  border: 3px solid #0B0D0F; box-shadow: 0 0 16px rgba(0,230,118,0.6); }
-.fva-scale { display: flex; justify-content: space-between; color: #6B7178; font-size: 0.76rem; margin-top: 8px; }
+  border: 3px solid #FBFCF9; box-shadow: 0 0 16px rgba(30,107,70,0.6); }
+.fva-scale { display: flex; justify-content: space-between; color: #6F7C74; font-size: 0.76rem; margin-top: 8px; }
 
 /* what CashSight found */
-.found { padding: 20px 22px; border-radius: 20px; border: 1px solid #1E2226;
-  background: radial-gradient(700px 160px at 0% 0%, rgba(0,230,118,0.07), transparent 70%),
-              linear-gradient(180deg, rgba(24,27,31,0.95), rgba(12,13,15,0.95));
-  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
-.found-k { color: #8A9096; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+.found { padding: 20px 22px; border-radius: 20px; border: 1px solid #D3DBD2;
+  background: radial-gradient(700px 160px at 0% 0%, rgba(30,107,70,0.07), transparent 70%),
+              linear-gradient(180deg, #FBFCF9, #F2F5F0);
+  box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), 0 1px 2px rgba(20,35,28,0.10), inset 0 1px 0 rgba(255,255,255,0.9); }
+.found-k { color: #5E6B63; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
   margin-bottom: 12px; }
 .found-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .found-item { padding: 4px 4px 4px 14px; border-left: 3px solid var(--tone); }
 .found-kicker { color: var(--tone); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-.found-head { color: #F5F7F8; font-size: 1.05rem; font-weight: 700; margin: 4px 0 4px; letter-spacing: -0.01em; }
-.found-body { color: #8A9096; font-size: 0.84rem; line-height: 1.5; }
+.found-head { color: #14231C; font-size: 1.05rem; font-weight: 700; margin: 4px 0 4px; letter-spacing: -0.01em; }
+.found-body { color: #5E6B63; font-size: 0.84rem; line-height: 1.5; }
 .reco { display: flex; gap: 12px; align-items: baseline; padding: 14px 18px; border-radius: 14px; margin: -4px 0 18px;
-  font-size: 0.92rem; color: #D9DEE2; line-height: 1.5; }
-.reco.warn { background: rgba(255,176,32,0.08); border: 1px solid rgba(255,176,32,0.35); }
-.reco.ok { background: rgba(0,230,118,0.07); border: 1px solid rgba(0,230,118,0.30); }
+  font-size: 0.92rem; color: #2A3A31; line-height: 1.5; }
+.reco.warn { background: rgba(168,101,15,0.08); border: 1px solid rgba(168,101,15,0.35); }
+.reco.ok { background: rgba(30,107,70,0.07); border: 1px solid rgba(30,107,70,0.30); }
 .reco-k { flex: none; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
-.reco.warn .reco-k { color: #FFB020; }
-.reco.ok .reco-k { color: #2BF08C; }
+.reco.warn .reco-k { color: #A8650F; }
+.reco.ok .reco-k { color: #1E6B46; }
 
 /* safe to spend + alerts */
-.sts { height: 100%; padding: 20px 22px; border-radius: 20px; border: 1px solid #1E2226;
-  background: linear-gradient(180deg, rgba(24,27,31,0.95), rgba(12,13,15,0.95));
-  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06); }
+.sts { height: 100%; padding: 20px 22px; border-radius: 20px; border: 1px solid #D3DBD2;
+  background: linear-gradient(180deg, #FBFCF9, #F2F5F0);
+  box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), 0 1px 2px rgba(20,35,28,0.10), inset 0 1px 0 rgba(255,255,255,0.9); }
 .sts-val { font-size: 2.8rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05;
   font-variant-numeric: tabular-nums; }
-.sts-eq { color: #B8C0C6; font-size: 0.84rem; margin-top: 6px; }
-.sts-note { color: #8A9096; font-size: 0.8rem; margin: 6px 0 14px; line-height: 1.45; }
+.sts-eq { color: #33433A; font-size: 0.84rem; margin-top: 6px; }
+.sts-note { color: #5E6B63; font-size: 0.8rem; margin: 6px 0 14px; line-height: 1.45; }
 .pk { margin-top: 8px; }
-.pk-due { color: #6B7178; font-weight: 500; font-size: 0.76rem; margin-left: 6px; }
-.sts-cash { color: #8A9096; font-size: 0.82rem; margin-top: 4px; }
-.sts-cash b { color: #B8C0C6; font-variant-numeric: tabular-nums; }
+.pk-due { color: #6F7C74; font-weight: 500; font-size: 0.76rem; margin-left: 6px; }
+.sts-cash { color: #5E6B63; font-size: 0.82rem; margin-top: 4px; }
+.sts-cash b { color: #33433A; font-variant-numeric: tabular-nums; }
 .sts-i { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px;
-  border-radius: 50%; border: 1px solid #3A4046; color: #8A9096; font-size: 0.62rem; font-weight: 700;
+  border-radius: 50%; border: 1px solid #9AA59D; color: #5E6B63; font-size: 0.62rem; font-weight: 700;
   margin-left: 6px; cursor: help; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
 .sts-eq { margin-bottom: 8px; }
 /* benchmarks */
-.bm-track { position: relative; height: 8px; border-radius: 999px; background: #1A1D20; min-width: 160px; }
-.bm-range { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: rgba(0,230,118,0.28); }
+.bm-track { position: relative; height: 8px; border-radius: 999px; background: #E2E8E0; min-width: 160px; }
+.bm-range { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: rgba(30,107,70,0.28); }
 .bm-dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%;
-  transform: translate(-50%, -50%); border: 2px solid #0B0D0F; }
+  transform: translate(-50%, -50%); border: 2px solid #FBFCF9; }
 .bm-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; }
 .pk-top { display: flex; justify-content: space-between; font-size: 0.86rem; }
-.pk-name { color: #F5F7F8; font-weight: 600; }
-.pk-amt { color: #F5F7F8; font-weight: 700; font-variant-numeric: tabular-nums; }
-.pk-est { color: #8A9096; font-size: 0.68rem; font-weight: 600; border: 1px solid #2A3036; border-radius: 6px;
+.pk-name { color: #14231C; font-weight: 600; }
+.pk-amt { color: #14231C; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pk-est { color: #5E6B63; font-size: 0.68rem; font-weight: 600; border: 1px solid #C3CDC3; border-radius: 6px;
   padding: 0 5px; margin-left: 4px; vertical-align: 1px; }
-.pk-bar { height: 6px; border-radius: 999px; background: #1A1D20; margin: 5px 0 3px; overflow: hidden; }
-.pk-bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #00C864, #2BF08C); }
-.pk-sub { color: #6B7178; font-size: 0.74rem; }
-.al { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid #1A1D20; }
+.pk-bar { height: 6px; border-radius: 999px; background: #E2E8E0; margin: 5px 0 3px; overflow: hidden; }
+.pk-bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1E6B46, #3B8F63); }
+.pk-sub { color: #6F7C74; font-size: 0.74rem; }
+.al { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid #E2E8E0; }
 .al:last-child { border-bottom: none; }
 .al-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; }
 .al-main { flex: 1; min-width: 0; }
 .al-top { display: flex; justify-content: space-between; gap: 10px; }
-.al-title { color: #F5F7F8; font-weight: 700; font-size: 0.92rem; }
-.al-imp { color: #F5F7F8; font-weight: 700; font-size: 0.86rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.al-detail { color: #8A9096; font-size: 0.8rem; margin-top: 3px; line-height: 1.45; }
-.al-act { color: #B8C0C6; font-size: 0.8rem; margin-top: 4px; line-height: 1.45; }
-.al-act::before { content: "→ "; color: #2BF08C; font-weight: 700; }
+.al-title { color: #14231C; font-weight: 700; font-size: 0.92rem; }
+.al-imp { color: #14231C; font-weight: 700; font-size: 0.86rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.al-detail { color: #5E6B63; font-size: 0.8rem; margin-top: 3px; line-height: 1.45; }
+.al-act { color: #33433A; font-size: 0.8rem; margin-top: 4px; line-height: 1.45; }
+.al-act::before { content: "→ "; color: #1E6B46; font-weight: 700; }
 [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] > div:has(.sts) { height: 100%; }
 
 /* loading: no grey placeholder blocks */
@@ -294,12 +296,145 @@ table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; 
 
 /* how it works */
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-.step { padding: 20px; border-radius: 18px; border: 1px solid #1E2226;
-  background: linear-gradient(180deg, rgba(24,27,31,0.92), rgba(12,13,15,0.92));
-  box-shadow: 0 12px 30px -12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05); }
-.step-n { color: #00E676; font-weight: 800; font-size: 0.8rem; letter-spacing: 0.08em; }
-.step-t { color: #F5F7F8; font-weight: 700; font-size: 1.1rem; margin: 6px 0 8px; }
-.step-b { color: #8A9096; font-size: 0.85rem; line-height: 1.55; }
+.step { padding: 20px; border-radius: 18px; border: 1px solid #D3DBD2;
+  background: linear-gradient(180deg, #FBFCF9, #F2F5F0);
+  box-shadow: 0 12px 26px -14px rgba(20,35,28,0.26), inset 0 1px 0 rgba(255,255,255,0.9); }
+.step-n { color: #1E6B46; font-weight: 800; font-size: 0.8rem; letter-spacing: 0.08em; }
+.step-t { color: #14231C; font-weight: 700; font-size: 1.1rem; margin: 6px 0 8px; }
+.step-b { color: #5E6B63; font-size: 0.85rem; line-height: 1.55; }
+
+/* ---- type: characterful headline face, readable body ---- */
+.brand, .biz, .page-title, .section, .found-head, .empty-title, .step-t, .hero-value, .sts-val, .fva-v,
+.lp-h1, .lp-h2, .lp-stat-v { font-family: 'Bricolage Grotesque', 'IBM Plex Sans', sans-serif !important; }
+.hero-value, .sts-val, .fva-v { font-weight: 700 !important; letter-spacing: -0.03em; }
+.hero-value { color: #14231C; text-shadow: none; }
+.pk-amt, .tx-amt, .feed-amt, .al-imp, table.dtable td { font-variant-numeric: tabular-nums; }
+.stApp { background:
+    radial-gradient(1200px 700px at 0% -10%, rgba(255,255,255,0.75), transparent 60%),
+    #E4EBE3 !important; }
+[data-testid="stSidebar"] .brand span, .brand span { color: #1E6B46; }
+
+
+/* bordered containers (Streamlit 1.67 markup) read as paper cards */
+[data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] {
+  background: linear-gradient(180deg, #FBFCF9, #F2F5F0) !important; border: 1px solid #D3DBD2 !important;
+  border-radius: 20px !important; padding: 18px 20px !important;
+  box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), 0 1px 2px rgba(20,35,28,0.10), inset 0 1px 0 #FFFFFF !important; }
+.reco.warn { background: #FBF4E8 !important; }
+.reco.ok { background: #EEF5F0 !important; }
+
+[data-testid="stLayoutWrapper"] > .st-key-intro { background: none !important; border: none !important;
+  box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
+
+table.dtable, table.dtable th, table.dtable td { border-left: 0 !important; border-right: 0 !important; border-top: 0 !important; }
+table.dtable { border: 0 !important; }
+table.dtable th { background: transparent !important; color: #6F7C74 !important; }
+[data-testid="stMarkdownContainer"]:has(> table.dtable) { overflow-x: auto; }
+
+/* ---- landing hero ---- */
+.lp { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 40px; align-items: center;
+  margin: 0 0 8px; min-height: 520px; }
+.lp-eyebrow { display: inline-flex; align-items: center; gap: 8px; color: #1E6B46; font-weight: 600;
+  font-size: 0.86rem; letter-spacing: 0.02em; margin-bottom: 18px; }
+.lp-eyebrow::before { content: ""; width: 22px; height: 2px; background: #1E6B46; border-radius: 2px; }
+.lp-h1 { font-size: clamp(2.6rem, 4.6vw, 4.4rem); line-height: 1.0; font-weight: 750; letter-spacing: -0.02em;
+  color: #14231C; margin: 0; font-variation-settings: "opsz" 96; }
+.lp-h1 em { font-style: normal; color: #1E6B46; }
+.lp-sub { color: #33433A; font-size: 1.08rem; line-height: 1.6; margin: 22px 0 28px; max-width: 470px; }
+.lp-cta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.lp-btn { display: inline-block; background: linear-gradient(180deg, #2A7D55, #1E6B46); color: #FFFFFF !important;
+  text-decoration: none !important; font-weight: 600; padding: 12px 22px; border-radius: 999px;
+  box-shadow: 6px 10px 22px -10px rgba(20,35,28,0.55), inset 0 1px 0 rgba(255,255,255,0.22); }
+.lp-btn:hover { filter: brightness(1.08); }
+.lp-meta { color: #5E6B63; font-size: 0.84rem; }
+
+/* scene: far (blurred dashboard), middle (screen on the counter), near (the alert slip) */
+.lp-scene { position: relative; height: 500px; border-radius: 26px; overflow: hidden; isolation: isolate;
+  background: linear-gradient(160deg, #F3F6F1 0%, #DCE4DA 70%); box-shadow: inset 0 0 0 1px #D3DBD2; }
+.lp-far { position: absolute; inset: -30px -40px 30% 10%; background-size: cover; background-position: left top;
+  filter: blur(7px) saturate(0.7); opacity: 0.45; transform: scale(1.05); z-index: 0; }
+.lp-far::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(120deg, rgba(243,246,241,0.95) 0%, rgba(243,246,241,0.35) 45%, rgba(220,228,218,0.6) 100%); }
+.lp-light { position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(520px 380px at 8% 0%, rgba(255,255,255,0.75), transparent 70%); }
+.lp-counter { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; z-index: 2;
+  background: linear-gradient(178deg, #C9D3C7 0%, #B3BFB1 8%, #A3B0A1 100%);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.65), inset 0 -40px 60px -30px rgba(20,35,28,0.35); }
+.lp-counter::before { content: ""; position: absolute; inset: 0; opacity: 0.35;
+  background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255,255,255,0.18) 46px 47px); }
+.lp-screen { position: absolute; z-index: 3; left: 12%; right: 3%; bottom: 24%; margin: 0;
+  background: #17231C; padding: 9px; border-radius: 16px;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 22px 26px 40px -16px rgba(20,35,28,0.55); }
+.lp-screen img { display: block; width: 100%; border-radius: 9px; }
+.lp-screen::after { content: ""; position: absolute; left: 4%; right: -2%; bottom: -16px; height: 22px; z-index: -1;
+  background: radial-gradient(closest-side, rgba(20,35,28,0.55), transparent); filter: blur(3px);
+  transform: translateX(10px); }
+.lp-slip { position: absolute; z-index: 4; left: 4%; bottom: 7%; width: 236px; padding: 16px 18px 20px;
+  background: #FFFFFF; border-radius: 6px; transform: rotate(-3deg);
+  font-family: 'IBM Plex Mono', monospace !important; font-size: 0.78rem; color: #14231C;
+  box-shadow: 0 1px 1px rgba(20,35,28,0.12), 14px 18px 26px -10px rgba(20,35,28,0.45);
+  background-image: linear-gradient(135deg, rgba(255,255,255,1) 0%, rgba(240,243,238,1) 100%); }
+.lp-slip * { font-family: 'IBM Plex Mono', monospace !important; }
+.lp-slip-k { display: flex; align-items: center; gap: 8px; color: #B2362B; font-weight: 600; font-size: 0.72rem;
+  letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 10px; }
+.lp-slip-k::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #B2362B;
+  box-shadow: 0 0 0 3px rgba(178,54,43,0.15); }
+.lp-slip-r { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.lp-slip-r span:first-child { color: #5E6B63; }
+.lp-slip-r b { font-weight: 600; }
+.lp-slip-hr { border-top: 1px dashed #B8C3B9; margin: 8px 0 6px; }
+.lp-slip-r.tot b { color: #B2362B; }
+
+/* detail: the tightest-month warning, close up */
+.lp-thread { width: 2px; height: 70px; margin: 6px auto 6px; border-radius: 2px;
+  background: linear-gradient(180deg, transparent, #1E6B46); transform-origin: top; }
+.lp-detail { display: grid; grid-template-columns: 1fr; gap: 26px;
+  padding: 30px; border-radius: 26px; background: linear-gradient(180deg, #FBFCF9, #F2F5F0);
+  border: 1px solid #D3DBD2; box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), inset 0 1px 0 #FFFFFF; }
+.lp-zoom { position: relative; border-radius: 16px; overflow: hidden; aspect-ratio: 1956 / 802;
+  box-shadow: inset 0 0 0 1px #D3DBD2, 10px 14px 26px -16px rgba(20,35,28,0.5); background: #FFFFFF; }
+.lp-zoom-in { position: absolute; inset: 0; transform-origin: var(--fx, 84%) var(--fy, 55%); transform: scale(1.6); }
+.lp-zoom-in img { display: block; width: 100%; height: 100%; }
+.lp-ring { position: absolute; width: 54px; height: 54px; border-radius: 50%; transform: translate(-50%, -50%);
+  border: 2px solid #B2362B; box-shadow: 0 0 0 6px rgba(178,54,43,0.12); }
+.lp-detail-copy { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 36px; align-items: end; }
+.lp-zoom-tag { position: absolute; left: 14px; top: 12px; z-index: 2; background: rgba(255,255,255,0.92);
+  border: 1px solid #D3DBD2; border-radius: 999px; padding: 4px 12px; font-size: 0.76rem; font-weight: 600; color: #33433A; }
+.lp-h2 { font-size: clamp(1.6rem, 2.6vw, 2.3rem); line-height: 1.05; font-weight: 750; letter-spacing: -0.03em;
+  color: #14231C; margin: 8px 0 14px; }
+.lp-p { color: #33433A; font-size: 0.98rem; line-height: 1.6; margin-bottom: 20px; }
+.lp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.lp-stat { padding-left: 12px; border-left: 3px solid var(--c, #1E6B46); }
+.lp-stat-v { font-size: 1.45rem; font-weight: 700; color: #14231C; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.lp-stat-l { color: #5E6B63; font-size: 0.76rem; margin-top: 2px; line-height: 1.35; }
+.lp-next { text-align: center; color: #5E6B63; font-size: 0.84rem; font-weight: 600; margin: 26px 0 14px; }
+
+@media (max-width: 900px) {
+  .lp, .lp-detail { grid-template-columns: 1fr; gap: 24px; }
+  .lp { min-height: 0; }
+  .lp-scene { height: 380px; }
+  .lp-screen { left: 8%; right: 4%; }
+  .lp-slip { width: 200px; font-size: 0.7rem; }
+  .lp-detail-copy { grid-template-columns: 1fr; gap: 18px; }
+}
+
+/* scroll motion: the screen recedes, the thread draws, the chart zooms to the tight month */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lp-screen { animation: lp-recede linear both; animation-timeline: view(); animation-range: exit 0% exit 90%; }
+    .lp-slip { animation: lp-lift linear both; animation-timeline: view(); animation-range: exit 0% exit 90%; }
+    .lp-thread { animation: lp-draw linear both; animation-timeline: view(); animation-range: entry 0% cover 50%; }
+    .lp-detail { animation: lp-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+    .lp-zoom-in { animation: lp-zoom linear both; animation-timeline: view(); animation-range: entry 30% cover 55%; }
+    .lp-ring { animation: lp-fade linear both; animation-timeline: view(); animation-range: entry 60% cover 55%; }
+  }
+}
+@keyframes lp-recede { to { transform: translateY(-24px) scale(0.95); filter: blur(1.5px); } }
+@keyframes lp-lift { to { transform: rotate(-3deg) translate(30px, -60px); } }
+@keyframes lp-draw { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes lp-rise { from { opacity: 0.25; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+@keyframes lp-zoom { from { transform: scale(1); } to { transform: scale(1.6); } }
+@keyframes lp-fade { from { opacity: 0; } to { opacity: 1; } }
 </style>
 """, unsafe_allow_html=True)
 
@@ -307,9 +442,9 @@ table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; 
 def styled(fig: go.Figure, height: int, **extra) -> go.Figure:
     """Dark, minimal chart styling shared by every chart."""
     fig.update_layout(
-        template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Inter, sans-serif", color=MUTED, size=12), margin=dict(t=10, b=10, l=10, r=10),
-        hoverlabel=dict(bgcolor="#16181B", bordercolor="#2A2E32", font=dict(color=INK, family="Inter")),
+        template="plotly_white", height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="IBM Plex Sans, sans-serif", color=MUTED, size=12), margin=dict(t=10, b=10, l=10, r=10),
+        hoverlabel=dict(bgcolor="#FFFFFF", bordercolor="#CBD5CC", font=dict(color=INK, family="IBM Plex Sans")),
         legend=dict(orientation="h", y=-0.12, font=dict(color=MUTED)), barcornerradius=5,
     )
     fig.update_xaxes(showgrid=False, zeroline=False, linecolor=LINE)
@@ -436,6 +571,9 @@ with st.sidebar:
                     label_visibility="collapsed")
     slot = None if mode == "history" else mode
     report_ph = None
+    if mode == "history":
+        st.session_state.setdefault("show_intro", st.query_params.get("intro") != "0")
+        st.toggle("Show intro", key="show_intro")
     if slot:
         st.markdown(f"<div class='side-label'>{'New transactions' if slot == 'append' else 'Bank export'}</div>",
                     unsafe_allow_html=True)
@@ -463,7 +601,7 @@ with st.sidebar:
         report_ph = st.empty()
     st.markdown(
         "<div class='ai-status'><span class='dot' style='background:{c}'></span>AI analyst · {s}</div>".format(
-            c="#00E676" if has_key else "#5B6168", s="Connected" if has_key else "Offline (no API key)"),
+            c="#1E6B46" if has_key else "#8D9991", s="Connected" if has_key else "Offline (no API key)"),
         unsafe_allow_html=True)
     st.markdown("<div class='side-foot'>Sample data is synthetic. Not tax or financial advice.</div>",
                 unsafe_allow_html=True)
@@ -520,7 +658,7 @@ data_id = hash((mode, file_bytes or b"history", len(df), float(st.session_state.
 if import_report and report_ph is not None:
     r = import_report
     dr = r.get("date_range")
-    lines = [f"<b style='color:#F5F7F8'>{r.get('added', 0):,}</b> transactions imported"
+    lines = [f"<b style='color:#14231C'>{r.get('added', 0):,}</b> transactions imported"
              + (f" · {dr[0]:%b %d} – {dr[1]:%b %d, %Y}" if dr else "")]
     fixes = []
     if r.get("header_row", 1) > 1:
@@ -543,7 +681,7 @@ if import_report and report_ph is not None:
     if r.get("bank_closing") is not None and r.get("cs_closing") is not None:
         def _rec_row(label, ours, bank):
             ok = abs(ours - bank) < 0.01
-            color = "#2BF08C" if ok else "#FFB020"
+            color = "#1E6B46" if ok else "#A8650F"
             tail = "Matches" if ok else f"Off by ${abs(ours - bank):,.2f}"
             return ok, (f"<div class='imp-rec'><span>{label}</span><span style='color:{color};font-weight:600'>"
                         f"${ours:,.2f} · {tail}</span></div>")
@@ -555,8 +693,8 @@ if import_report and report_ph is not None:
         ok, row = _rec_row("Closing", r["cs_closing"], r["bank_closing"])
         ok_all &= ok
         body += rec + row
-    status = ("<span style='color:#2BF08C'>Reconciled</span>" if ok_all and r.get("bank_closing") is not None
-              else "<span style='color:#FFB020'>Review</span>" if not ok_all else "")
+    status = ("<span style='color:#1E6B46'>Reconciled</span>" if ok_all and r.get("bank_closing") is not None
+              else "<span style='color:#A8650F'>Review</span>" if not ok_all else "")
     report_ph.markdown(f"<div class='imp'><div class='imp-head'><span>Import summary</span>{status}</div>"
                        f"<div class='imp-lead'>{lines[0]}</div>{body}</div>", unsafe_allow_html=True)
 
@@ -565,6 +703,8 @@ ws = st.session_state.workspaces.setdefault(data_id, {"api_messages": [], "chat_
                                                        "briefing": None})
 
 # --------------------------------------------------------------------------- header
+intro_box = st.container(key="intro")  # landing hero, filled once the insight helpers below are defined
+st.markdown("<div id='dashboard'></div>", unsafe_allow_html=True)
 biz = "Blue Bean Café" if mode != "own" else "Your business"
 ds_label = {"history": "Sample history",
             "append": f"History + {df['date'].max():%B %Y}",
@@ -678,11 +818,84 @@ def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tu
     return res
 
 
+# --------------------------------------------------------------------------- landing hero
+ASSETS = Path(__file__).parent / "assets"
+
+
+@st.cache_data(show_spinner=False)
+def img_uri(name: str) -> str:
+    """Inline a screenshot from assets/ as a data URI ('' if it is missing)."""
+    path = ASSETS / name
+    if not path.exists():
+        return ""
+    mime = "image/webp" if path.suffix == ".webp" else "image/jpeg" if path.suffix in (".jpg", ".jpeg") else "image/png"
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+
+
+def landing(frame: pd.DataFrame, tab: pd.DataFrame) -> None:
+    """Hero + the one feature that sets CashSight apart: it flags the tight month before it arrives.
+    The images are real screenshots of this app on the sample data (see assets/); the numbers are live."""
+    plan = cash_plan(frame, tab)
+    worst, low, pay, gap = plan["worst"], plan["low"], plan["payroll"], plan["gap"]
+    month_before = (worst - pd.DateOffset(months=1)).strftime("%b")
+    screen, far, chart = img_uri("hero-forecast.jpg"), img_uri("hero-dashboard.jpg"), img_uri("detail-forecast.jpg")
+    slip_rows = (f"<div class='lp-slip-r'><span>Tightest month</span><b>{worst:%b %Y}</b></div>"
+                 f"<div class='lp-slip-r'><span>Bad-case balance</span><b>{money(low)}</b></div>"
+                 f"<div class='lp-slip-r'><span>1 month payroll</span><b>{money(pay)}</b></div>"
+                 "<div class='lp-slip-hr'></div>"
+                 + (f"<div class='lp-slip-r tot'><span>Buffer by {month_before}</span><b>{money(gap)}</b></div>" if gap
+                    else "<div class='lp-slip-r'><span>Payroll</span><b>Covered</b></div>"))
+    scene = (
+        "<div class='lp-scene'>"
+        + (f"<div class='lp-far' style=\"background-image:url('{far}')\"></div>" if far else "")
+        + "<div class='lp-light'></div><div class='lp-counter'></div>"
+        + (f"<figure class='lp-screen'><img src='{screen}' alt='CashSight forecast for a café'></figure>" if screen else "")
+        + f"<div class='lp-slip'><div class='lp-slip-k'>Cash alert</div>{slip_rows}</div></div>")
+    st.markdown(
+        "<div class='lp'><div class='lp-copy'>"
+        "<div class='lp-eyebrow'>Cash-flow forecasting for small businesses</div>"
+        "<div class='lp-h1'>Know months ahead if you can <em>make payroll.</em></div>"
+        "<div class='lp-sub'>Upload your bank export. CashSight cleans it, forecasts the next six months and "
+        "tells you which month cash gets tight, while there is still time to fix it.</div>"
+        "<div class='lp-cta'><a class='lp-btn' href='#dashboard' target='_self'>See the sample café</a>"
+        "<span class='lp-meta'>Blue Bean Café · 3 years of bank data</span></div>"
+        f"</div>{scene}</div>", unsafe_allow_html=True)
+    if gap:
+        h2 = "It spots the tight month before it arrives."
+        p = (f"CashSight forecasts every month with a bad-case range and checks it against what payroll costs. "
+             f"For Blue Bean, {worst:%B %Y} is the month to watch: in a bad month the bank balance falls to "
+             f"{money(low)}, short of one {money(pay)} payroll. The fix: {plan['rec'].split(': ', 1)[-1]}")
+    else:
+        h2 = "It checks every month ahead against payroll."
+        p = plan["rec"]
+    stats = (f"<div class='lp-stat' style='--c:#B2362B'><div class='lp-stat-v'>{money(low)}</div>"
+             f"<div class='lp-stat-l'>Bad-case balance, {worst:%b %Y}</div></div>"
+             f"<div class='lp-stat' style='--c:#5E6B63'><div class='lp-stat-v'>{money(pay)}</div>"
+             "<div class='lp-stat-l'>One month of payroll</div></div>"
+             f"<div class='lp-stat'><div class='lp-stat-v'>{money(gap) if gap else 'Covered'}</div>"
+             f"<div class='lp-stat-l'>{'Buffer to build by ' + month_before if gap else 'Headroom at the low point'}"
+             "</div></div>")
+    # ring marks the bad-case low (Feb 2027) on the real forecast screenshot
+    zoom = (f"<div class='lp-zoom'><span class='lp-zoom-tag'>Forecast · bad case vs one month of payroll</span>"
+            f"<div class='lp-zoom-in'><img src='{chart}' alt='Six-month forecast with the payroll line'>"
+            "<span class='lp-ring' style='left:83.7%;top:62.7%'></span></div></div>" if chart else "")
+    st.markdown(
+        "<div class='lp-thread'></div>"
+        f"<div class='lp-detail'>{zoom}<div class='lp-detail-copy'><div><div class='lp-eyebrow'>Early warning</div>"
+        f"<div class='lp-h2'>{h2}</div><div class='lp-p'>{_html.escape(p)}</div></div>"
+        f"<div class='lp-stats'>{stats}</div></div></div>"
+        "<div class='lp-next'>The full dashboard for Blue Bean Café ↓</div>", unsafe_allow_html=True)
+
+
+if mode == "history" and st.session_state.get("show_intro", True):
+    with intro_box:
+        landing(df, table)
+
 # --------------------------------------------------------------------------- dashboard
 with tab_dash:
     import html as _html
 
-    _tone = {"warn": "#FFB020", "good": IN_COLOR, "neutral": "#8AB4FF"}
+    _tone = {"warn": "#A8650F", "good": IN_COLOR, "neutral": "#2C5A87"}
 
     # ---- safe to spend + alerts (computed from the books only; no AI needed)
     sts = PL.safe_to_spend(df)
@@ -711,7 +924,7 @@ with tab_dash:
             f"<div class='pk-list'>{bars}</div></div>", unsafe_allow_html=True)
     with a_col:
         al = PL.alerts(df)
-        sev_c = {"high": OUT_COLOR, "medium": "#FFB020", "low": "#8AB4FF"}
+        sev_c = {"high": OUT_COLOR, "medium": "#A8650F", "low": "#2C5A87"}
         per_year = {"price", "recurring"}
         items = "".join(
             f"<div class='al'><div class='al-dot' style='background:{sev_c[a.severity]}'></div><div class='al-main'>"
@@ -734,9 +947,9 @@ with tab_dash:
     # ---- café benchmarks (share of sales vs typical café ranges)
     rev12, bms, bm_period = PL.cafe_benchmarks(df)
     if rev12 > 0:
-        st_c = {"within": (IN_COLOR, "rgba(0,230,118,0.12)", "Within range"),
-                "above": ("#FFB020", "rgba(255,176,32,0.12)", "Above range"),
-                "below": ("#8AB4FF", "rgba(138,180,255,0.12)", "Below range")}
+        st_c = {"within": (IN_COLOR, "rgba(30,107,70,0.12)", "Within range"),
+                "above": ("#A8650F", "rgba(168,101,15,0.12)", "Above range"),
+                "below": ("#2C5A87", "rgba(44,90,135,0.12)", "Below range")}
         bm_rows = []
         for b in bms:
             scale = max(b.high * 1.5, b.pct * 1.1)
@@ -784,15 +997,15 @@ with tab_dash:
         f"<div class='hero-label'>Bank balance · {df['date'].max():%b %d, %Y}</div>"
         f"<div class='hero-value'>{money(end_bal)}</div>"
         f"<div class='hero-row'><div class='hero-delta' style='color:{tone};"
-        f"background:{'rgba(0,230,118,0.10)' if up else 'rgba(255,90,95,0.10)'};"
-        f"box-shadow:inset 0 0 0 1px {'rgba(0,230,118,0.25)' if up else 'rgba(255,90,95,0.25)'}'>"
+        f"background:{'rgba(30,107,70,0.10)' if up else 'rgba(178,54,43,0.10)'};"
+        f"box-shadow:inset 0 0 0 1px {'rgba(30,107,70,0.25)' if up else 'rgba(178,54,43,0.25)'}'>"
         f"{'▲' if up else '▼'} {money(abs(change))} <span>{period}</span></div>"
         f"<div class='hero-note'>Typical monthly swing ±{short_money(swing) if swing >= 1e4 else money(swing)}</div>"
         f"</div>", unsafe_allow_html=True)
 
     line = go.Figure(go.Scatter(
         x=window.index, y=window.values, mode="lines", line=dict(color=tone, width=2.4, shape="spline", smoothing=0.4),
-        fill="tozeroy", fillgradient=dict(type="vertical", colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(0,230,118,0.22)" if up else "rgba(255,90,95,0.22)"]]),
+        fill="tozeroy", fillgradient=dict(type="vertical", colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(30,107,70,0.22)" if up else "rgba(178,54,43,0.22)"]]),
         hovertemplate="%{x|%b %d, %Y}<br><b>%{y:$,.0f}</b><extra></extra>"))
     lo, hi = float(window.min()), float(window.max())
     pad = (hi - lo) * 0.15 or 1000
@@ -827,7 +1040,7 @@ with tab_dash:
     fig.add_bar(x=hist.index, y=-hist["outflow"], name="Money out", marker_color=OUT_COLOR,
                 hovertemplate="%{x|%b %Y}<br>Out: %{customdata:$,.0f}<extra></extra>", customdata=hist["outflow"])
     styled(fig, 320, barmode="relative", bargap=0.35)
-    fig.update_yaxes(tickformat="$,.0s")
+    fig.update_yaxes(tickformat="$~s")
     flow_box.plotly_chart(fig, use_container_width=True, config=CHART_CFG)
 
     st.write("")
@@ -843,7 +1056,7 @@ with tab_dash:
         chosen = months[-periods[pick]:]
         sel = df[df["month"].isin(chosen) & (df["amount"] < 0)]
         cat = (-sel.groupby("category")["amount"].sum()).sort_values()
-        shades = [f"rgba(255,90,95,{0.35 + 0.65 * i / max(len(cat) - 1, 1):.2f})" for i in range(len(cat))]
+        shades = [f"rgba(178,54,43,{0.35 + 0.65 * i / max(len(cat) - 1, 1):.2f})" for i in range(len(cat))]
         bar = go.Figure(go.Bar(x=cat.values, y=cat.index, orientation="h", marker_color=shades,
                                text=[money(v) for v in cat.values], textposition="outside",
                                textfont=dict(color=INK), cliponaxis=False, hovertemplate="%{y}: %{x:$,.0f}<extra></extra>"))
@@ -940,12 +1153,12 @@ with tab_fc:
               f"{money(table['net'].mean())} per month on average", delta_color="off", delta_arrow="off")
 
     st.write("")
-    f2 = forecast_figure([(hist, table, IN_COLOR, "rgba(0,230,118,0.12)", "", INK, 12)])
+    f2 = forecast_figure([(hist, table, IN_COLOR, "rgba(30,107,70,0.12)", "", INK, 12)])
     if pd.notna(payroll) and payroll > 0:
         f2.add_hline(y=payroll, line_dash="dot", line_color=OUT_COLOR, line_width=1,
                      annotation_text=f"One month of payroll ≈ {money(payroll)}",
                      annotation_position="top left", annotation_font_color=OUT_COLOR)
-    styled(f2, 400, yaxis=dict(tickformat="$,.0s", rangemode="tozero"), hovermode="x unified")
+    styled(f2, 400, yaxis=dict(tickformat="$~s", rangemode="tozero"), hovermode="x unified")
     with st.container(border=True):
         st.markdown("<div class='section'>End-of-month bank balance</div>", unsafe_allow_html=True)
         st.plotly_chart(f2, use_container_width=True, config=CHART_CFG)
@@ -1091,13 +1304,13 @@ with tab_sc:
                             line=dict(color=INK, width=2.4, shape="spline", smoothing=0.4),
                             hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
             fig.add_scatter(x=[sx] + list(table.index), y=[sy] + list(table["balance"]), name="Base forecast",
-                            mode="lines+markers", marker=dict(size=4, color="#8A9096"),
-                            line=dict(color="#8A9096", width=2, dash="dot", shape="spline", smoothing=0.4),
+                            mode="lines+markers", marker=dict(size=4, color="#5E6B63"),
+                            line=dict(color="#5E6B63", width=2, dash="dot", shape="spline", smoothing=0.4),
                             hovertemplate="%{x|%b %Y}<br>Base <b>%{y:$,.0f}</b><extra></extra>")
             if items:
                 fig.add_scatter(x=[sx] + list(sc.index) + list(sc.index[::-1]) + [sx],
                                 y=[sy] + list(sc["balance_high"]) + list(sc["balance_low"][::-1]) + [sy],
-                                fill="toself", fillcolor="rgba(0,230,118,0.10)", line=dict(width=0), mode="lines",
+                                fill="toself", fillcolor="rgba(30,107,70,0.10)", line=dict(width=0), mode="lines",
                                 name="Scenario 80% range", hoverinfo="skip")
                 fig.add_scatter(x=[sx] + list(sc.index), y=[sy] + list(sc["balance"]), name="Scenario",
                                 mode="lines+markers", marker=dict(size=6, color=IN_COLOR),
@@ -1107,7 +1320,7 @@ with tab_sc:
                 fig.add_hline(y=pay_m, line_dash="dot", line_color=OUT_COLOR, line_width=1,
                               annotation_text=f"One month of payroll ≈ {money(pay_m)}", annotation_position="top left",
                               annotation_font_color=OUT_COLOR)
-            styled(fig, 340, yaxis=dict(tickformat="$,.0s", rangemode="tozero"), hovermode="x unified")
+            styled(fig, 340, yaxis=dict(tickformat="$~s", rangemode="tozero"), hovermode="x unified")
             st.plotly_chart(fig, use_container_width=True, config=CHART_CFG)
             st.markdown("<div class='meta-line'>" + (" · ".join(_html.escape(x) for x in labels) if labels else
                         "No changes yet: switch on a decision on the left.") + "</div>", unsafe_allow_html=True)
@@ -1163,7 +1376,7 @@ with tab_cmp:
             span = f_row["net_high"] - f_row["net_low"]
             pos = min(max((act["net"] - f_row["net_low"]) / span, 0), 1) * 100 if span else 50
             fpos = min(max((f_row["net"] - f_row["net_low"]) / span, 0), 1) * 100 if span else 50
-            verdict_c = IN_COLOR if inside else "#FFB020"
+            verdict_c = IN_COLOR if inside else "#A8650F"
             st.markdown(
                 f"<div class='fva'>"
                 f"<div class='fva-left'><div class='fva-k'>Forecast vs actual · {new_month:%B %Y} net cash flow</div>"
@@ -1230,12 +1443,12 @@ with tab_cmp:
             with st.container(border=True):
                 st.markdown("<div class='section'>Forecast before and after</div>", unsafe_allow_html=True)
                 fig = forecast_figure([
-                    (b_fc.history, b_fc.table, "#8A9096", None, f" · {b_lbl}", "#5B6168", 9),
-                    (a_fc.history, a_fc.table, IN_COLOR, "rgba(0,230,118,0.10)", f" · {a_lbl}", INK, 9),
+                    (b_fc.history, b_fc.table, "#5E6B63", None, f" · {b_lbl}", "#8D9991", 9),
+                    (a_fc.history, a_fc.table, IN_COLOR, "rgba(30,107,70,0.10)", f" · {a_lbl}", INK, 9),
                 ])
                 fig.add_vrect(x0=new_month - pd.Timedelta(days=15), x1=new_month + pd.Timedelta(days=15),
-                              fillcolor="rgba(0,230,118,0.06)", line_width=0)
-                styled(fig, 360, yaxis=dict(tickformat="$,.0s", rangemode="tozero"), hovermode="x unified",
+                              fillcolor="rgba(30,107,70,0.06)", line_width=0)
+                styled(fig, 360, yaxis=dict(tickformat="$~s", rangemode="tozero"), hovermode="x unified",
                        legend=dict(orientation="h", y=-0.18, font=dict(color=MUTED, size=11)))
                 st.plotly_chart(fig, use_container_width=True, config=CHART_CFG)
 
@@ -1292,7 +1505,7 @@ with tab_cmp:
                                     "the AI analyst is connected.</div>", unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- chat
-OFFLINE_NOTE = ("<div class='offline'><span class='dot' style='background:#5B6168'></span>The AI analyst is offline. "
+OFFLINE_NOTE = ("<div class='offline'><span class='dot' style='background:#8D9991'></span>The AI analyst is offline. "
                 "Set an Anthropic API key to enable questions and briefings.</div>")
 
 with tab_chat:
