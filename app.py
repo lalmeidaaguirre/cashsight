@@ -7,6 +7,7 @@ Needs ANTHROPIC_API_KEY in the environment or in .streamlit/secrets.toml.
 from __future__ import annotations
 
 import base64
+import hmac
 import json
 import os
 from pathlib import Path
@@ -88,10 +89,10 @@ header[data-testid="stHeader"] { background: transparent; }
   height: auto !important; }
 .stButton button, .stDownloadButton button { border-radius: 999px; font-weight: 600;
   box-shadow: 0 2px 6px rgba(20,35,28,0.10), inset 0 1px 0 rgba(255,255,255,0.9); }
-[data-testid="stBaseButton-primary"] { background: linear-gradient(180deg, #2A7D55, #1E6B46) !important;
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] { background: linear-gradient(180deg, #2A7D55, #1E6B46) !important;
   color: #FFFFFF !important; border: none !important; padding: 0.6rem 1rem !important;
   box-shadow: 0 6px 20px rgba(30,107,70,0.25), inset 0 1px 0 rgba(255,255,255,0.22) !important; }
-[data-testid="stBaseButton-primary"] p { color: #FFFFFF !important; font-weight: 700; }
+[data-testid="stBaseButton-primary"] p, [data-testid="stBaseButton-primaryFormSubmit"] p { color: #FFFFFF !important; font-weight: 700; }
 [data-testid="stBaseButton-primary"]:hover { filter: brightness(1.06); transform: translateY(-1px); }
 [data-testid="stFileUploaderDropzone"] { background: linear-gradient(180deg, #FBFCF9, #F0F3EE); border-radius: 14px;
   border: 1px dashed #C3CDC3; }
@@ -323,9 +324,6 @@ table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; 
 .reco.warn { background: #FBF4E8 !important; }
 .reco.ok { background: #EEF5F0 !important; }
 
-[data-testid="stLayoutWrapper"] > .st-key-intro { background: none !important; border: none !important;
-  box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
-
 table.dtable, table.dtable th, table.dtable td { border-left: 0 !important; border-right: 0 !important; border-top: 0 !important; }
 table.dtable { border: 0 !important; }
 table.dtable th { background: transparent !important; color: #6F7C74 !important; }
@@ -391,15 +389,7 @@ table.dtable th { background: transparent !important; color: #6F7C74 !important;
 .lp-detail { display: grid; grid-template-columns: 1fr; gap: 26px;
   padding: 30px; border-radius: 26px; background: linear-gradient(180deg, #FBFCF9, #F2F5F0);
   border: 1px solid #D3DBD2; box-shadow: 0 14px 30px -14px rgba(20,35,28,0.28), inset 0 1px 0 #FFFFFF; }
-.lp-zoom { position: relative; border-radius: 16px; overflow: hidden; aspect-ratio: 1956 / 802;
-  box-shadow: inset 0 0 0 1px #D3DBD2, 10px 14px 26px -16px rgba(20,35,28,0.5); background: #FFFFFF; }
-.lp-zoom-in { position: absolute; inset: 0; transform-origin: var(--fx, 84%) var(--fy, 55%); transform: scale(1.6); }
-.lp-zoom-in img { display: block; width: 100%; height: 100%; }
-.lp-ring { position: absolute; width: 54px; height: 54px; border-radius: 50%; transform: translate(-50%, -50%);
-  border: 2px solid #B2362B; box-shadow: 0 0 0 6px rgba(178,54,43,0.12); }
 .lp-detail-copy { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 36px; align-items: end; }
-.lp-zoom-tag { position: absolute; left: 14px; top: 12px; z-index: 2; background: rgba(255,255,255,0.92);
-  border: 1px solid #D3DBD2; border-radius: 999px; padding: 4px 12px; font-size: 0.76rem; font-weight: 600; color: #33433A; }
 .lp-h2 { font-size: clamp(1.6rem, 2.6vw, 2.3rem); line-height: 1.05; font-weight: 750; letter-spacing: -0.03em;
   color: #14231C; margin: 8px 0 14px; }
 .lp-p { color: #33433A; font-size: 0.98rem; line-height: 1.6; margin-bottom: 20px; }
@@ -410,7 +400,7 @@ table.dtable th { background: transparent !important; color: #6F7C74 !important;
 .lp-next { text-align: center; color: #5E6B63; font-size: 0.84rem; font-weight: 600; margin: 26px 0 14px; }
 
 @media (max-width: 900px) {
-  .lp, .lp-detail { grid-template-columns: 1fr; gap: 24px; }
+  .lp { grid-template-columns: 1fr; gap: 24px; }
   .lp { min-height: 0; }
   .lp-scene { height: 380px; }
   .lp-screen { left: 8%; right: 4%; }
@@ -418,22 +408,31 @@ table.dtable th { background: transparent !important; color: #6F7C74 !important;
   .lp-detail-copy { grid-template-columns: 1fr; gap: 18px; }
 }
 
+
+/* welcome page */
+[role="dialog"] [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] { background: none !important;
+  border: none !important; box-shadow: none !important; padding: 0 !important; }
+.wl-top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: -0.6rem 0 28px; }
+.wl-top .brand { font-size: 1.45rem; }
+.wl-tag { color: #5E6B63; font-size: 0.84rem; }
+.lp-meta { margin-top: 10px; }
+.lp-detail-copy { margin-top: 6px; }
+.side-user { color: #5E6B63; font-size: 0.78rem; margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid #D3DBD2; }
+.side-user b { color: #14231C; }
+
 /* scroll motion: the screen recedes, the thread draws, the chart zooms to the tight month */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     .lp-screen { animation: lp-recede linear both; animation-timeline: view(); animation-range: exit 0% exit 90%; }
     .lp-slip { animation: lp-lift linear both; animation-timeline: view(); animation-range: exit 0% exit 90%; }
     .lp-thread { animation: lp-draw linear both; animation-timeline: view(); animation-range: entry 0% cover 50%; }
-    .lp-detail { animation: lp-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
-    .lp-zoom-in { animation: lp-zoom linear both; animation-timeline: view(); animation-range: entry 30% cover 55%; }
-    .lp-ring { animation: lp-fade linear both; animation-timeline: view(); animation-range: entry 60% cover 55%; }
+    .st-key-lp_detail { animation: lp-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
   }
 }
 @keyframes lp-recede { to { transform: translateY(-24px) scale(0.95); filter: blur(1.5px); } }
 @keyframes lp-lift { to { transform: rotate(-3deg) translate(30px, -60px); } }
 @keyframes lp-draw { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @keyframes lp-rise { from { opacity: 0.25; transform: translateY(40px); } to { opacity: 1; transform: none; } }
-@keyframes lp-zoom { from { transform: scale(1); } to { transform: scale(1.6); } }
 @keyframes lp-fade { from { opacity: 0; } to { opacity: 1; } }
 </style>
 """, unsafe_allow_html=True)
@@ -563,6 +562,196 @@ def empty_state(title: str, body: str) -> None:
 
 has_key = bool(api_key())
 
+# --------------------------------------------------------------------------- welcome page + login
+ASSETS = Path(__file__).parent / "assets"
+
+
+@st.cache_data(show_spinner=False)
+def img_uri(name: str) -> str:
+    """Inline a screenshot from assets/ as a data URI ('' if it is missing)."""
+    path = ASSETS / name
+    if not path.exists():
+        return ""
+    mime = "image/webp" if path.suffix == ".webp" else "image/jpeg" if path.suffix in (".jpg", ".jpeg") else "image/png"
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+
+
+def payroll_month(frame: pd.DataFrame) -> float:
+    v = -frame[frame["category"].isin(["Payroll", "Payroll Taxes"])].groupby("month")["amount"].sum().tail(6).mean()
+    return float(v) if pd.notna(v) else 0.0
+
+
+def cash_plan(frame: pd.DataFrame, tab: pd.DataFrame) -> dict:
+    """Tightest forecast month vs one month of payroll, and a concrete way to close any gap."""
+    worst = tab["balance_low"].idxmin()
+    low = float(tab.loc[worst, "balance_low"])
+    pay = payroll_month(frame)
+    gap = max(pay - low, 0.0)
+    draws = -frame[frame["category"] == "Owner Draw"].groupby("month")["amount"].sum().tail(6)
+    draw = float(draws.mean()) if len(draws) else 0.0
+    months_to = max(1, (worst.year - frame["date"].max().year) * 12 + worst.month - frame["date"].max().month)
+    if gap <= 0:
+        rec = (f"Cash covers a full month of payroll in every month ahead, even in a bad month. "
+               f"Headroom at the tightest point ({worst:%b %Y}): {money(low - pay)}.")
+    elif draw > 0 and draw * months_to >= gap:
+        n = int(-(-gap // draw))
+        rec = (f"Build a {money(gap)} buffer before {worst:%B}: pausing the {money(draw)} monthly owner draw for "
+               f"{n} month{'s' if n > 1 else ''} closes the gap.")
+    else:
+        rec = (f"Build a {money(gap)} buffer before {worst:%B}: trim discretionary spend, bring forward catering "
+               f"invoices, or arrange a short-term line of credit.")
+    return {"worst": worst, "low": low, "payroll": pay, "gap": gap, "rec": rec}
+
+
+def forecast_figure(series: list[tuple], height: int = 420) -> go.Figure:
+    """series: (history_df, table_df, line_color, band_rgba, label_suffix, history_color)"""
+    fig = go.Figure()
+    for hist_s, tab_s, color, band, suffix, hcolor, months in series:
+        ht = hist_s.tail(months)
+        fig.add_scatter(x=ht.index, y=ht["end_balance"], name=f"Actual{suffix}", mode="lines",
+                        line=dict(color=hcolor, width=2.4, shape="spline", smoothing=0.4),
+                        hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
+        sx, sy = ht.index[-1], ht["end_balance"].iloc[-1]
+        if band:
+            fig.add_scatter(x=[sx] + list(tab_s.index) + list(tab_s.index[::-1]) + [sx],
+                            y=[sy] + list(tab_s["balance_high"]) + list(tab_s["balance_low"][::-1]) + [sy],
+                            fill="toself", fillcolor=band, line=dict(width=0), mode="lines",
+                            name=f"80% range{suffix}", hoverinfo="skip")
+        fig.add_scatter(x=[sx] + list(tab_s.index), y=[sy] + list(tab_s["balance"]), name=f"Forecast{suffix}",
+                        mode="lines+markers", marker=dict(size=5, color=color),
+                        line=dict(color=color, width=2.4, dash="dot", shape="spline", smoothing=0.4),
+                        hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
+    return fig
+
+
+def auth_users() -> dict[str, str]:
+    """Login accounts from Streamlit secrets ([auth.users] name = "password"). Empty when not configured."""
+    try:
+        users = st.secrets.get("auth", {}).get("users", {})
+        return {str(k): str(v) for k, v in dict(users).items()}
+    except Exception:  # no secrets file
+        return {}
+
+
+def enter_demo() -> None:
+    st.session_state.auth = {"mode": "demo", "name": "Demo"}
+
+
+@st.dialog("Log in to CashSight")
+def login_dialog() -> None:
+    users = auth_users()
+    if not users:
+        st.markdown("<div class='body-muted'>Logins aren't set up on this deployment yet. Use <b>Try the demo</b> "
+                    "to explore the sample café.</div>", unsafe_allow_html=True)
+        st.button("Try the demo", type="primary", on_click=enter_demo, use_container_width=True, key="demo_dialog")
+        return
+    with st.form("login", border=False):
+        user = st.text_input("Username")
+        pw = st.text_input("Password", type="password")
+        sent = st.form_submit_button("Log in", type="primary", use_container_width=True)
+    if sent:
+        expected = users.get(user.strip())
+        if expected is not None and hmac.compare_digest(pw.encode(), expected.encode()):
+            st.session_state.auth = {"mode": "user", "name": user.strip()}
+            st.rerun()
+        st.error("That username and password don't match.")
+
+
+def warning_chart(hist_s: pd.DataFrame, tab_s: pd.DataFrame, plan: dict) -> go.Figure:
+    """The live forecast with the bad-case band, one month of payroll and the tightest month marked."""
+    worst, low, pay = plan["worst"], plan["low"], plan["payroll"]
+    fig = forecast_figure([(hist_s, tab_s, IN_COLOR, "rgba(30,107,70,0.14)", "", INK, 9)])
+    fig.add_vrect(x0=worst - pd.Timedelta(days=14), x1=worst + pd.Timedelta(days=14),
+                  fillcolor="rgba(178,54,43,0.07)", line_width=0, layer="below")
+    if pay:
+        fig.add_hline(y=pay, line_dash="dot", line_color=OUT_COLOR, line_width=1.2,
+                      annotation_text=f"One month of payroll ≈ {money(pay)}", annotation_position="top left",
+                      annotation_font_color=OUT_COLOR)
+    fig.add_scatter(x=[worst], y=[low], mode="markers", showlegend=False,
+                    marker=dict(size=13, color="#FFFFFF", line=dict(color=OUT_COLOR, width=3)),
+                    hovertemplate="%{x|%b %Y} bad case<br><b>%{y:$,.0f}</b><extra></extra>")
+    fig.add_annotation(x=worst, y=low, text=f"<b>{worst:%b %Y}</b> · bad case {money(low)}", showarrow=True,
+                       arrowcolor=OUT_COLOR, arrowwidth=1.4, ax=-120, ay=34, font=dict(color=OUT_COLOR, size=13),
+                       bgcolor="rgba(255,255,255,0.92)", bordercolor=OUT_COLOR, borderwidth=1, borderpad=5)
+    top = float(max(tab_s["balance_high"].max(), hist_s["end_balance"].tail(9).max(), pay or 0))
+    styled(fig, 390, yaxis=dict(tickformat="$~s", range=[0, top * 1.12]), hovermode="x unified",
+           legend=dict(orientation="h", y=-0.14, font=dict(color=MUTED)))
+    fig.update_xaxes(tickformat="%b %Y")
+    return fig
+
+
+def welcome(frame: pd.DataFrame, fc_) -> None:
+    """Landing page shown before the app: headline, the product on a counter, and its early warning, live."""
+    st.markdown("<style>[data-testid='stSidebar'], [data-testid='stSidebarCollapsedControl'], "
+                "[data-testid='stExpandSidebarButton'] { display: none !important; }</style>", unsafe_allow_html=True)
+    tab = fc_.table
+    plan = cash_plan(frame, tab)
+    worst, low, pay, gap = plan["worst"], plan["low"], plan["payroll"], plan["gap"]
+    month_before = (worst - pd.DateOffset(months=1)).strftime("%b")
+    screen, far = img_uri("hero-forecast.jpg"), img_uri("hero-dashboard.jpg")
+    slip_rows = (f"<div class='lp-slip-r'><span>Tightest month</span><b>{worst:%b %Y}</b></div>"
+                 f"<div class='lp-slip-r'><span>Bad-case balance</span><b>{money(low)}</b></div>"
+                 f"<div class='lp-slip-r'><span>1 month payroll</span><b>{money(pay)}</b></div>"
+                 "<div class='lp-slip-hr'></div>"
+                 + (f"<div class='lp-slip-r tot'><span>Buffer by {month_before}</span><b>{money(gap)}</b></div>" if gap
+                    else "<div class='lp-slip-r'><span>Payroll</span><b>Covered</b></div>"))
+    scene = (
+        "<div class='lp-scene'>"
+        + (f"<div class='lp-far' style=\"background-image:url('{far}')\"></div>" if far else "")
+        + "<div class='lp-light'></div><div class='lp-counter'></div>"
+        + (f"<figure class='lp-screen'><img src='{screen}' alt='CashSight forecast for a café'></figure>" if screen else "")
+        + f"<div class='lp-slip'><div class='lp-slip-k'>Cash alert</div>{slip_rows}</div></div>")
+    st.markdown("<div class='wl-top'><div class='brand'>Cash<span>Sight</span></div></div>", unsafe_allow_html=True)
+    left, right = st.columns([5, 6], gap="large", vertical_alignment="center")
+    with left:
+        st.markdown(
+            "<div class='lp-eyebrow'>Cash-flow forecasting for small businesses</div>"
+            "<div class='lp-h1'>Know months ahead if you can <em>make payroll.</em></div>"
+            "<div class='lp-sub'>Upload your bank export. CashSight cleans it, forecasts the next six months and "
+            "tells you which month cash gets tight, while there is still time to fix it.</div>", unsafe_allow_html=True)
+        b1, b2 = st.columns(2)
+        b1.button("Try the demo", type="primary", on_click=enter_demo, use_container_width=True, key="demo_top")
+        if b2.button("Log in", use_container_width=True, key="login_top"):
+            login_dialog()
+        st.markdown("<div class='lp-meta'>The demo opens Blue Bean Café, a sample café with three years of bank "
+                    "data.</div>", unsafe_allow_html=True)
+    with right:
+        st.markdown(scene, unsafe_allow_html=True)
+
+    if gap:
+        h2 = "It spots the tight month before it arrives."
+        p = (f"CashSight forecasts every month with a bad-case range and checks it against what payroll costs. "
+             f"For Blue Bean, {worst:%B %Y} is the month to watch: in a bad month the bank balance falls to "
+             f"{money(low)}, short of one {money(pay)} payroll. The fix: {plan['rec'].split(': ', 1)[-1]}")
+    else:
+        h2 = "It checks every month ahead against payroll."
+        p = plan["rec"]
+    stats = (f"<div class='lp-stat' style='--c:#B2362B'><div class='lp-stat-v'>{money(low)}</div>"
+             f"<div class='lp-stat-l'>Bad-case balance, {worst:%b %Y}</div></div>"
+             f"<div class='lp-stat' style='--c:#5E6B63'><div class='lp-stat-v'>{money(pay)}</div>"
+             "<div class='lp-stat-l'>One month of payroll</div></div>"
+             f"<div class='lp-stat'><div class='lp-stat-v'>{money(gap) if gap else 'Covered'}</div>"
+             f"<div class='lp-stat-l'>{'Buffer to build by ' + month_before if gap else 'Headroom at the low point'}"
+             "</div></div>")
+    st.markdown("<div class='lp-thread'></div>", unsafe_allow_html=True)
+    with st.container(border=True, key="lp_detail"):
+        st.markdown(f"<div class='lp-eyebrow'>Early warning</div><div class='lp-h2'>{h2}</div>", unsafe_allow_html=True)
+        st.plotly_chart(warning_chart(fc_.history, tab, plan), use_container_width=True, config=CHART_CFG)
+        st.markdown(f"<div class='lp-detail-copy'><div class='lp-p'>{_html.escape(p)}</div>"
+                    f"<div class='lp-stats'>{stats}</div></div>", unsafe_allow_html=True)
+    st.markdown("<div class='lp-next'>See it on three years of a real-format café's books</div>",
+                unsafe_allow_html=True)
+    _, mid, _ = st.columns([1, 1, 1])
+    mid.button("Try the demo", type="primary", on_click=enter_demo, use_container_width=True, key="demo_bottom")
+
+
+if st.query_params.get("demo") == "1" and not st.session_state.get("auth"):
+    enter_demo()
+if not st.session_state.get("auth"):
+    _wdf, _, _ = load_and_label(None, 0.0, has_key, False)
+    welcome(_wdf, get_forecast(("history", len(_wdf)), _wdf))
+    st.stop()
+
 with st.sidebar:
     st.markdown("<div class='brand'>Cash<span>Sight</span></div>"
                 "<div class='side-tag'>Cash-flow intelligence for small businesses</div>", unsafe_allow_html=True)
@@ -571,9 +760,6 @@ with st.sidebar:
                     label_visibility="collapsed")
     slot = None if mode == "history" else mode
     report_ph = None
-    if mode == "history":
-        st.session_state.setdefault("show_intro", st.query_params.get("intro") != "0")
-        st.toggle("Show intro", key="show_intro")
     if slot:
         st.markdown(f"<div class='side-label'>{'New transactions' if slot == 'append' else 'Bank export'}</div>",
                     unsafe_allow_html=True)
@@ -605,6 +791,13 @@ with st.sidebar:
         unsafe_allow_html=True)
     st.markdown("<div class='side-foot'>Sample data is synthetic. Not tax or financial advice.</div>",
                 unsafe_allow_html=True)
+    who = st.session_state.auth
+    st.markdown("<div class='side-user'>" + ("Demo mode · sample data" if who["mode"] == "demo" else
+                f"Signed in as <b>{_html.escape(who['name'])}</b>") + "</div>", unsafe_allow_html=True)
+    if st.button("Log out", key="logout", use_container_width=True):
+        for k in ("auth", "files", "workspaces"):
+            st.session_state.pop(k, None)
+        st.rerun()
 
 # --------------------------------------------------------------------------- load datasets
 with st.spinner("Preparing your books..."):
@@ -703,8 +896,6 @@ ws = st.session_state.workspaces.setdefault(data_id, {"api_messages": [], "chat_
                                                        "briefing": None})
 
 # --------------------------------------------------------------------------- header
-intro_box = st.container(key="intro")  # landing hero, filled once the insight helpers below are defined
-st.markdown("<div id='dashboard'></div>", unsafe_allow_html=True)
 biz = "Blue Bean Café" if mode != "own" else "Your business"
 ds_label = {"history": "Sample history",
             "append": f"History + {df['date'].max():%B %Y}",
@@ -754,33 +945,6 @@ def upcoming_bills(frame: pd.DataFrame, days: int = 30, min_amount: float = 1000
     return sorted(out, key=lambda b: b["date"])
 
 
-def payroll_month(frame: pd.DataFrame) -> float:
-    v = -frame[frame["category"].isin(["Payroll", "Payroll Taxes"])].groupby("month")["amount"].sum().tail(6).mean()
-    return float(v) if pd.notna(v) else 0.0
-
-
-def cash_plan(frame: pd.DataFrame, tab: pd.DataFrame) -> dict:
-    """Tightest forecast month vs one month of payroll, and a concrete way to close any gap."""
-    worst = tab["balance_low"].idxmin()
-    low = float(tab.loc[worst, "balance_low"])
-    pay = payroll_month(frame)
-    gap = max(pay - low, 0.0)
-    draws = -frame[frame["category"] == "Owner Draw"].groupby("month")["amount"].sum().tail(6)
-    draw = float(draws.mean()) if len(draws) else 0.0
-    months_to = max(1, (worst.year - frame["date"].max().year) * 12 + worst.month - frame["date"].max().month)
-    if gap <= 0:
-        rec = (f"Cash covers a full month of payroll in every month ahead, even in a bad month. "
-               f"Headroom at the tightest point ({worst:%b %Y}): {money(low - pay)}.")
-    elif draw > 0 and draw * months_to >= gap:
-        n = int(-(-gap // draw))
-        rec = (f"Build a {money(gap)} buffer before {worst:%B}: pausing the {money(draw)} monthly owner draw for "
-               f"{n} month{'s' if n > 1 else ''} closes the gap.")
-    else:
-        rec = (f"Build a {money(gap)} buffer before {worst:%B}: trim discretionary spend, bring forward catering "
-               f"invoices, or arrange a short-term line of credit.")
-    return {"worst": worst, "low": low, "payroll": pay, "gap": gap, "rec": rec}
-
-
 def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tuple[str, str, str, str]]:
     """Three headline findings: (kicker, headline, detail, tone)."""
     res = []
@@ -817,79 +981,6 @@ def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tu
                     "neutral"))
     return res
 
-
-# --------------------------------------------------------------------------- landing hero
-ASSETS = Path(__file__).parent / "assets"
-
-
-@st.cache_data(show_spinner=False)
-def img_uri(name: str) -> str:
-    """Inline a screenshot from assets/ as a data URI ('' if it is missing)."""
-    path = ASSETS / name
-    if not path.exists():
-        return ""
-    mime = "image/webp" if path.suffix == ".webp" else "image/jpeg" if path.suffix in (".jpg", ".jpeg") else "image/png"
-    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
-
-
-def landing(frame: pd.DataFrame, tab: pd.DataFrame) -> None:
-    """Hero + the one feature that sets CashSight apart: it flags the tight month before it arrives.
-    The images are real screenshots of this app on the sample data (see assets/); the numbers are live."""
-    plan = cash_plan(frame, tab)
-    worst, low, pay, gap = plan["worst"], plan["low"], plan["payroll"], plan["gap"]
-    month_before = (worst - pd.DateOffset(months=1)).strftime("%b")
-    screen, far, chart = img_uri("hero-forecast.jpg"), img_uri("hero-dashboard.jpg"), img_uri("detail-forecast.jpg")
-    slip_rows = (f"<div class='lp-slip-r'><span>Tightest month</span><b>{worst:%b %Y}</b></div>"
-                 f"<div class='lp-slip-r'><span>Bad-case balance</span><b>{money(low)}</b></div>"
-                 f"<div class='lp-slip-r'><span>1 month payroll</span><b>{money(pay)}</b></div>"
-                 "<div class='lp-slip-hr'></div>"
-                 + (f"<div class='lp-slip-r tot'><span>Buffer by {month_before}</span><b>{money(gap)}</b></div>" if gap
-                    else "<div class='lp-slip-r'><span>Payroll</span><b>Covered</b></div>"))
-    scene = (
-        "<div class='lp-scene'>"
-        + (f"<div class='lp-far' style=\"background-image:url('{far}')\"></div>" if far else "")
-        + "<div class='lp-light'></div><div class='lp-counter'></div>"
-        + (f"<figure class='lp-screen'><img src='{screen}' alt='CashSight forecast for a café'></figure>" if screen else "")
-        + f"<div class='lp-slip'><div class='lp-slip-k'>Cash alert</div>{slip_rows}</div></div>")
-    st.markdown(
-        "<div class='lp'><div class='lp-copy'>"
-        "<div class='lp-eyebrow'>Cash-flow forecasting for small businesses</div>"
-        "<div class='lp-h1'>Know months ahead if you can <em>make payroll.</em></div>"
-        "<div class='lp-sub'>Upload your bank export. CashSight cleans it, forecasts the next six months and "
-        "tells you which month cash gets tight, while there is still time to fix it.</div>"
-        "<div class='lp-cta'><a class='lp-btn' href='#dashboard' target='_self'>See the sample café</a>"
-        "<span class='lp-meta'>Blue Bean Café · 3 years of bank data</span></div>"
-        f"</div>{scene}</div>", unsafe_allow_html=True)
-    if gap:
-        h2 = "It spots the tight month before it arrives."
-        p = (f"CashSight forecasts every month with a bad-case range and checks it against what payroll costs. "
-             f"For Blue Bean, {worst:%B %Y} is the month to watch: in a bad month the bank balance falls to "
-             f"{money(low)}, short of one {money(pay)} payroll. The fix: {plan['rec'].split(': ', 1)[-1]}")
-    else:
-        h2 = "It checks every month ahead against payroll."
-        p = plan["rec"]
-    stats = (f"<div class='lp-stat' style='--c:#B2362B'><div class='lp-stat-v'>{money(low)}</div>"
-             f"<div class='lp-stat-l'>Bad-case balance, {worst:%b %Y}</div></div>"
-             f"<div class='lp-stat' style='--c:#5E6B63'><div class='lp-stat-v'>{money(pay)}</div>"
-             "<div class='lp-stat-l'>One month of payroll</div></div>"
-             f"<div class='lp-stat'><div class='lp-stat-v'>{money(gap) if gap else 'Covered'}</div>"
-             f"<div class='lp-stat-l'>{'Buffer to build by ' + month_before if gap else 'Headroom at the low point'}"
-             "</div></div>")
-    # ring marks the bad-case low (Feb 2027) on the real forecast screenshot
-    zoom = (f"<div class='lp-zoom'><span class='lp-zoom-tag'>Forecast · bad case vs one month of payroll</span>"
-            f"<div class='lp-zoom-in'><img src='{chart}' alt='Six-month forecast with the payroll line'>"
-            "<span class='lp-ring' style='left:83.7%;top:62.7%'></span></div></div>" if chart else "")
-    st.markdown(
-        "<div class='lp-thread'></div>"
-        f"<div class='lp-detail'>{zoom}<div class='lp-detail-copy'><div><div class='lp-eyebrow'>Early warning</div>"
-        f"<div class='lp-h2'>{h2}</div><div class='lp-p'>{_html.escape(p)}</div></div>"
-        f"<div class='lp-stats'>{stats}</div></div></div>"
-        "<div class='lp-next'>The full dashboard for Blue Bean Café ↓</div>", unsafe_allow_html=True)
-
-
-if mode == "history" and st.session_state.get("show_intro", True):
-    with intro_box:
-        landing(df, table)
 
 # --------------------------------------------------------------------------- dashboard
 with tab_dash:
@@ -1105,27 +1196,6 @@ with tab_dash:
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 # --------------------------------------------------------------------------- forecast
-
-def forecast_figure(series: list[tuple], height: int = 420) -> go.Figure:
-    """series: (history_df, table_df, line_color, band_rgba, label_suffix, history_color)"""
-    fig = go.Figure()
-    for hist_s, tab_s, color, band, suffix, hcolor, months in series:
-        ht = hist_s.tail(months)
-        fig.add_scatter(x=ht.index, y=ht["end_balance"], name=f"Actual{suffix}", mode="lines",
-                        line=dict(color=hcolor, width=2.4, shape="spline", smoothing=0.4),
-                        hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
-        sx, sy = ht.index[-1], ht["end_balance"].iloc[-1]
-        if band:
-            fig.add_scatter(x=[sx] + list(tab_s.index) + list(tab_s.index[::-1]) + [sx],
-                            y=[sy] + list(tab_s["balance_high"]) + list(tab_s["balance_low"][::-1]) + [sy],
-                            fill="toself", fillcolor=band, line=dict(width=0), mode="lines",
-                            name=f"80% range{suffix}", hoverinfo="skip")
-        fig.add_scatter(x=[sx] + list(tab_s.index), y=[sy] + list(tab_s["balance"]), name=f"Forecast{suffix}",
-                        mode="lines+markers", marker=dict(size=5, color=color),
-                        line=dict(color=color, width=2.4, dash="dot", shape="spline", smoothing=0.4),
-                        hovertemplate="%{x|%b %Y}<br><b>%{y:$,.0f}</b><extra></extra>")
-    return fig
-
 
 with tab_fc:
     bt = fc.backtest
