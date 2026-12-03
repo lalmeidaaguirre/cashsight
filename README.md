@@ -44,6 +44,20 @@ Without a key, the dashboard and forecast still work and the AI features are swi
 5. Set a monthly spending limit on the API key in the Anthropic Console. The app also caps each visitor
    at 25 questions per session.
 
+### Logins
+
+The app opens on a welcome page. **Try the demo** always works and needs no account (a direct link is
+`https://blue-bean-cashsight.streamlit.app/?demo=1`). **Log in** checks accounts kept in the app's secrets; add them
+under **Settings > Secrets** next to the API key:
+
+```toml
+[auth.users]
+lucas = "choose-a-password"
+partner = "another-password"
+```
+
+With no `[auth.users]` section the Log in window points visitors to the demo instead.
+
 Free Streamlit apps go to sleep after a period without visitors. Open the link about 10 minutes before presenting.
 
 ## Model and cost notes
