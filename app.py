@@ -20,6 +20,7 @@ from cashsight import data as D
 from cashsight import llm
 from cashsight.export import build_excel
 from cashsight import planning as PL
+from cashsight import recommend as RC
 from cashsight.forecast import forecast_cashflow
 from cashsight.tools import ToolBox
 
@@ -31,7 +32,7 @@ SUGGESTED = [
     "Will we be able to cover payroll in January?",
     "Why was October 2026 worse than October 2025?",
     "When is our next estimated tax payment, and how much should we set aside?",
-    "Which recurring costs could we cut?",
+    "Which costs are above typical café levels, and what should we do about them?",
     "What would hiring a part-time barista at $1,800 a month from February do to our cash?",
 ]
 INK, IN_COLOR, OUT_COLOR, ACCENT = "#14231C", "#1E6B46", "#B2362B", "#1E6B46"
@@ -289,6 +290,23 @@ table.dtable.kf td, table.dtable.kf th { padding-left: 6px; padding-right: 6px; 
 .al-detail { color: #5E6B63; font-size: 0.8rem; margin-top: 3px; line-height: 1.45; }
 .al-act { color: #33433A; font-size: 0.8rem; margin-top: 4px; line-height: 1.45; }
 .al-act::before { content: "→ "; color: #1E6B46; font-weight: 700; }
+
+/* cost recommendations */
+.rc-k { color: var(--tone); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.rc-head { color: #14231C; font-size: 1.02rem; font-weight: 700; letter-spacing: -0.01em; margin: 6px 0 8px; line-height: 1.35; }
+.rc-imp { color: #14231C; font-weight: 700; font-size: 0.86rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rc-ev { color: #5E6B63; font-size: 0.82rem; line-height: 1.5; margin: 0 0 10px; padding-left: 16px; }
+.rc-ev li { margin: 2px 0; font-size: 0.82rem !important; line-height: 1.5; }
+.rc-sub { color: #6F7C74; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; margin-top: 4px; }
+.rc-act { color: #2A3A31; font-size: 0.84rem; line-height: 1.5; margin: 6px 0 8px; padding-left: 18px; }
+.rc-act li { margin: 4px 0; font-size: 0.84rem !important; line-height: 1.5; }
+.rc-act li::marker { color: #1E6B46; font-weight: 700; }
+.rc-src { color: #6F7C74; font-size: 0.74rem; margin-top: 6px; }
+.rc-ok { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 22px; margin-top: 2px; }
+.rc-ok-item { padding: 2px 0 2px 12px; border-left: 3px solid #1E6B46; }
+.rc-ok-t { color: #14231C; font-weight: 700; font-size: 0.9rem; }
+.rc-ok-b { color: #5E6B63; font-size: 0.8rem; margin-top: 2px; }
 [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] > div:has(.sts) { height: 100%; }
 
 /* loading: no grey placeholder blocks */
@@ -945,6 +963,30 @@ def upcoming_bills(frame: pd.DataFrame, days: int = 30, min_amount: float = 1000
     return sorted(out, key=lambda b: b["date"])
 
 
+RC_STYLE = {"act": ("#A8650F", "rgba(168,101,15,0.12)", "Priority"),
+            "watch": ("#2C5A87", "rgba(44,90,135,0.12)", "Watch"),
+            "ok": (IN_COLOR, "rgba(30,107,70,0.12)", "On track")}
+RC_QUESTIONS = {
+    "Labour": "Labour is above the typical café range. What should we change, and what is it worth to us?",
+    "Cost of goods": "Supplier costs are rising. How should we approach suppliers, spoilage and shelf life?",
+    "Rent": "How can we keep rent and occupancy costs under control?",
+    "Utilities": "Where can we save on utilities?",
+}
+
+
+def reco_card(r: RC.Recommendation) -> str:
+    """One cost area: status, the business's own evidence, and the playbook actions."""
+    col, bg, lbl = RC_STYLE[r.priority]
+    ev = "".join(f"<li>{_html.escape(e)}</li>" for e in r.evidence)
+    acts = "".join(f"<li>{_html.escape(a)}</li>" for a in r.actions)
+    return (f"<div style='--tone:{col}'><div class='rc-top'><span class='rc-k'>{_html.escape(r.label)}</span>"
+            f"<span class='bm-pill' style='color:{col};background:{bg}'>{lbl}</span></div>"
+            f"<div class='rc-head'>{_html.escape(r.headline)}</div><ul class='rc-ev'>{ev}</ul>"
+            + (f"<div class='rc-sub'>Recommended actions</div><ol class='rc-act'>{acts}</ol>" if acts else "")
+            + (f"<div class='rc-src'>Playbook source · {_html.escape(RC.source_name(r.source))}</div>"
+               if r.source else "") + "</div>")
+
+
 def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tuple[str, str, str, str]]:
     """Three headline findings: (kicker, headline, detail, tone)."""
     res = []
@@ -1057,10 +1099,21 @@ with tab_dash:
                         f"{bm_period} · sales {short_money(rev12)}</span></div>", unsafe_allow_html=True)
             st.markdown(html_table(["", "Blue Bean" if mode != "own" else "Yours", "Typical café", "",
                                     "Status", "Gap to typical"], bm_rows), unsafe_allow_html=True)
+            focus = [r for r in RC.recommendations(df) if r.priority != "ok"]
+            if focus:
+                steps_html = "".join(
+                    f"<div class='al'><div class='al-dot' style='background:{RC_STYLE[r.priority][0]}'></div>"
+                    f"<div class='al-main'><div class='al-top'><span class='al-title'>{_html.escape(r.label)} · "
+                    f"{_html.escape(r.headline)}</span>"
+                    + (f"<span class='al-imp'>{money(r.impact)} / yr</span>" if r.impact >= 1 else "")
+                    + "</div>" + "".join(f"<div class='al-act'>{_html.escape(a)}</div>" for a in r.actions[:2])
+                    + "</div></div>" for r in focus)
+                st.markdown(f"<div class='rc-sub' style='margin-top:18px'>Recommended next steps</div>{steps_html}",
+                            unsafe_allow_html=True)
             st.markdown("<div class='meta-line'>Typical ranges are rules of thumb for independent cafés from industry "
-                        "sources (7shifts, Hospitality Growth Advisors, Bzz café benchmarks, FreshCup). Gap to "
-                        "typical = cost above the top of the range, per year at current sales.</div>",
-                        unsafe_allow_html=True)
+                        "sources (7shifts, Hospitality Growth Advisors, Bzz café benchmarks, FreshCup, ENERGY STAR). "
+                        "Gap to typical = cost above the top of the range, per year at current sales. Full cost "
+                        "playbooks with sources are in Ask CashSight.</div>", unsafe_allow_html=True)
         st.write("")
 
     last12 = hist.tail(12)
@@ -1140,7 +1193,7 @@ with tab_dash:
     with left:
         st.markdown("<div class='section'>Where the money went</div>", unsafe_allow_html=True)
         months = sorted(df["month"].unique())
-        periods = {f"{pd.Period(months[-1], 'M'):%b %Y}": 1, "Last 3 months": 3, "Last 12 months": 12,
+        periods = {f"{pd.Period(months[-1], 'M').strftime('%b %Y')}": 1, "Last 3 months": 3, "Last 12 months": 12,
                    "All time": len(months)}
         pick = st.segmented_control("Period", list(periods), default="Last 3 months", key="cat_period",
                                     label_visibility="collapsed") or "Last 3 months"
@@ -1581,9 +1634,36 @@ OFFLINE_NOTE = ("<div class='offline'><span class='dot' style='background:#8D999
 with tab_chat:
     page_head("Ask CashSight",
               "Answers are computed from your books and forecast, with official IRS, Texas Comptroller and SBA "
-              "guidance. Every figure can be traced to the calculation behind it.")
+              "guidance and sourced cost playbooks. Every figure can be traced to the calculation behind it.")
     if not has_key:
         st.markdown(OFFLINE_NOTE, unsafe_allow_html=True)
+
+    # ---- cost recommendations: deterministic, so they show with or without the AI
+    recs = RC.recommendations(df)
+    reco_clicked = None
+    if recs:
+        focus = [r for r in recs if r.priority != "ok"]
+        calm = [r for r in recs if r.priority == "ok"]
+        n_act, n_watch = sum(r.priority == "act" for r in recs), sum(r.priority == "watch" for r in recs)
+        summary = " · ".join(x for x in (f"{n_act} priority" if n_act else "",
+                                          f"{n_watch} to watch" if n_watch else "") if x) or "all on track"
+        with st.expander(f"Cost recommendations · {summary}", expanded=not ws["chat_log"]):
+            st.markdown("<div class='meta-line' style='margin:0 0 12px'>Each cost as a share of sales over the last "
+                        "12 months against typical café ranges, with actions from the matching cost playbook.</div>",
+                        unsafe_allow_html=True)
+            if focus:
+                for col, r in zip(st.columns(len(focus)), focus):
+                    with col, st.container(border=True):
+                        st.markdown(reco_card(r), unsafe_allow_html=True)
+                        if st.button(f"Ask about {r.label.lower()}", key=f"rc_{r.area}", disabled=not has_key,
+                                     use_container_width=True):
+                            reco_clicked = RC_QUESTIONS[r.area]
+            if calm:
+                st.markdown("<div class='rc-sub' style='margin:14px 0 8px'>On track</div><div class='rc-ok'>" + "".join(
+                    f"<div class='rc-ok-item'><div class='rc-ok-t'>{_html.escape(r.label)}</div>"
+                    f"<div class='rc-ok-b'>{_html.escape(r.headline)}</div></div>" for r in calm) + "</div>",
+                    unsafe_allow_html=True)
+        st.write("")
 
     for turn in ws["chat_log"]:
         with st.chat_message(turn["role"]):
@@ -1603,7 +1683,7 @@ with tab_chat:
         if cols[i % 3].button(q, key=f"sugg{i}", use_container_width=True, disabled=not has_key):
             clicked = q
     typed = st.chat_input("Ask about cash flow, spending, the forecast or a decision", disabled=not has_key)
-    question = typed or clicked
+    question = typed or clicked or reco_clicked
 
     if question:
         if ws["questions"] >= MAX_QUESTIONS_PER_SESSION:
@@ -1659,7 +1739,8 @@ with tab_how:
         ("03", "Forecast", "Money in and money out are forecast separately with Holt-Winters exponential "
                            "smoothing (trend and 12-month seasonality), backtested before use, with an 80% range."),
         ("04", "Ask", "Claude answers questions by calling analysis tools on the books: spending, comparisons, "
-                      "forecast, what-if scenarios, unusual charges and recurring bills. It never invents a number."),
+                      "forecast, what-if scenarios, unusual charges, recurring bills and cost recommendations "
+                      "drawn from sourced playbooks. It never invents a number."),
         ("05", "Brief", "Each month the same data produces a one-page briefing with three concrete actions, "
                         "plus an Excel report with live charts."),
     ]

@@ -17,10 +17,12 @@ tool calls it used.
 | `app.py` | Streamlit app: Dashboard, Forecast, Ask CashSight (chat), Monthly briefing, How it works |
 | `cashsight/data.py` | Loads bank CSVs (signed amount or debit/credit columns), rule-based labelling, merges AI labels |
 | `cashsight/forecast.py` | Holt-Winters forecast of money in and money out, 80% range, 6-month backtest (MAPE) |
-| `cashsight/tools.py` | The 9 analysis tools Claude can call, and their JSON schemas |
+| `cashsight/tools.py` | The 10 analysis tools Claude can call, and their JSON schemas |
+| `cashsight/recommend.py` | Cost recommendations: café benchmarks + the business's own trends + the matching cost playbook |
 | `cashsight/knowledge.py` | TF-IDF retrieval over the knowledge base (RAG) |
 | `cashsight/llm.py` | Claude calls: merchant labelling (structured JSON), tool-calling chat loop, monthly briefing |
 | `knowledge_base/notes.md` | 15 short notes: IRS estimated tax and payroll deposit rules, Texas sales tax, SBA guidance, cash-reserve practice |
+| `knowledge_base/playbooks.md` | 4 sourced cost playbooks (cost of goods and suppliers, labour, rent, utilities) behind the recommendations |
 | `data/generate_demo_data.py` | Rebuilds the synthetic café dataset (`python data/generate_demo_data.py`) |
 
 ## Run it locally

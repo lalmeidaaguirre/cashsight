@@ -90,6 +90,7 @@ How you work:
 - Every dollar figure, date and percentage you state must come from a tool result in this conversation. Never estimate or do mental math on numbers you did not get from a tool; if you need a number, call a tool. If no tool can give it, say so.
 - The books run from {data_from} to {data_to}. "This month" or "last month" means the latest full month in the data; "next month" means the first forecast month ({first_forecast}). Forecast months available: {first_forecast} to {last_forecast}.
 - For questions about the future (can we afford, will we be short, should we hire), use get_forecast and what_if. Mention the bad-case balance (the low end of the range), not only the expected one, and compare it with a month of payroll.
+- For questions about costs, margins or where to save, call get_cost_recommendations. Lead with the areas marked "act", then "watch". Recommend actions from the playbook it returns, tie each one to the business's own figures from the tool (share of sales, yearly gap, supplier changes), and cite the playbook source in brackets, for example [7shifts]. Do not invent savings amounts beyond the tool's figures.
 - For rules, deadlines, taxes or general guidance, call search_knowledge_base and cite the note's source in brackets, for example [IRS, Estimated tax FAQ]. If the knowledge base has nothing relevant, say it is general guidance.
 - Lead with the direct answer (yes / no / it depends, plus the key number), then 2 to 4 short bullets of reasoning, then one concrete recommendation.
 - Round money to whole dollars. Format months like "March 2027".
@@ -168,7 +169,7 @@ Format (Markdown, under 300 words):
 ### What's coming
 3 bullets on the next 3 months from the forecast, including the lowest bad-case balance and when it happens.
 ### Worth a look
-Up to 2 bullets: unusual charges or recurring costs worth checking.
+Up to 3 bullets: cost areas above or trending toward the top of the typical café range (from cost_recommendations, with one playbook action each), then unusual charges or recurring costs worth checking.
 ### Do this now
 Exactly 3 numbered, concrete actions with dollar amounts and dates. Cite knowledge-base sources in brackets when a rule is involved.
 
@@ -189,6 +190,7 @@ def briefing(client: anthropic.Anthropic, tb: ToolBox) -> tuple[str, dict]:
         "forecast": tb.get_forecast(3),
         "unusual": tb.find_unusual_transactions(3),
         "recurring": tb.get_recurring_charges(),
+        "cost_recommendations": [a for a in tb.get_cost_recommendations()["areas"] if a["priority"] != "ok"][:2],
         "knowledge_base": tb.search_knowledge_base("slow season cash reserve payroll cushion")["results"]
                           + tb.search_knowledge_base("estimated tax payment due dates")["results"][:1],
     }

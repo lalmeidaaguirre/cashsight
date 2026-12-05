@@ -334,12 +334,14 @@ def alerts(df: pd.DataFrame, limit: int = 5) -> list[Alert]:
 # --------------------------------------------------------------------------- café benchmarks
 # Typical ranges for an independent café, as a share of sales. Industry rules of thumb, not a survey:
 #   labour 30-36% (7shifts; Hospitality Growth Advisors), cost of goods 25-35% (Bzz café benchmarks),
-#   prime cost 55-62% (Hospitality Growth Advisors), rent 10-15% (FreshCup; Bizfluent).
+#   prime cost 55-62% (Hospitality Growth Advisors), rent 10-15% (FreshCup; Bizfluent),
+#   utilities 3-5% (ENERGY STAR, energy use in commercial kitchens).
 CAFE_RANGES = {
     "Labour": (30.0, 36.0, "Payroll and payroll taxes"),
     "Cost of goods": (25.0, 35.0, "Inventory & supplies"),
     "Prime cost": (55.0, 62.0, "Labour + cost of goods"),
     "Rent": (10.0, 15.0, "Lease payments"),
+    "Utilities": (3.0, 5.0, "Power, water and internet"),
 }
 REVENUE_CATEGORIES = ["Sales", "Delivery Payouts", "Catering & Events"]
 
@@ -365,15 +367,18 @@ def cafe_benchmarks(df: pd.DataFrame, months: int = 12) -> tuple[float, list[Ben
     labour = float(-(by_cat.get("Payroll", 0.0) + by_cat.get("Payroll Taxes", 0.0)))
     cogs = float(-by_cat.get("Inventory & Supplies", 0.0))
     rent = float(-by_cat.get("Rent", 0.0))
-    costs = {"Labour": labour, "Cost of goods": cogs, "Prime cost": labour + cogs, "Rent": rent}
+    utilities = float(-by_cat.get("Utilities", 0.0))
+    costs = {"Labour": labour, "Cost of goods": cogs, "Prime cost": labour + cogs, "Rent": rent,
+             "Utilities": utilities}
     rows = []
     for name, (lo, hi, basis) in CAFE_RANGES.items():
         amt = costs[name]
         pct = amt / revenue * 100 if revenue else 0.0
-        status = "above" if pct > hi else "below" if pct < lo else "within"
+        shown = round(pct, 1)  # judge the figure the owner sees, so 3.0% never reads as "below 3%"
+        status = "above" if shown > hi else "below" if shown < lo else "within"
         gap = (pct - hi) / 100 * revenue if status == "above" else 0.0
         rows.append(Benchmark(name, pct, lo, hi, basis, amt, status, gap))
-    period = f"{pd.Period(window[0], 'M'):%b %Y} – {pd.Period(window[-1], 'M'):%b %Y}" if window else ""
+    period = f"{pd.Period(window[0], 'M').strftime('%b %Y')} – {pd.Period(window[-1], 'M').strftime('%b %Y')}" if window else ""
     return revenue, rows, period
 
 
