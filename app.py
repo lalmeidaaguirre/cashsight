@@ -806,7 +806,11 @@ def cash_plan(frame: pd.DataFrame, tab: pd.DataFrame) -> dict:
     low = float(tab.loc[worst, "balance_low"])
     pay = payroll_month(frame)
     gap = max(pay - low, 0.0)
-    if gap <= 0:
+    if pay <= 0:  # no payroll found in these books: measure against zero instead
+        gap = 0.0
+        summary = (f"No payroll found in these books. The bad-case balance at the tightest point ({worst:%b %Y}) "
+                   f"is {money(low)}" + (", below zero." if low < 0 else "."))
+    elif gap <= 0:
         summary = (f"Cash covers a full month of payroll in every month ahead, even in a bad month. "
                    f"Headroom at the tightest point ({worst:%b %Y}): {money(low - pay)}.")
     else:
@@ -855,7 +859,9 @@ def login_dialog() -> None:
     if not users:
         st.markdown("<div class='body-muted'>Logins aren't set up on this deployment yet. Use <b>Try the demo</b> "
                     "to explore the sample café.</div>", unsafe_allow_html=True)
-        st.button("Try the demo", type="primary", on_click=enter_demo, use_container_width=True, key="demo_dialog")
+        if st.button("Try the demo", type="primary", use_container_width=True, key="demo_dialog"):
+            enter_demo()
+            st.rerun()  # a button inside a dialog only reruns the dialog; this closes it and opens the demo
         return
     with st.form("login", border=False):
         user = st.text_input("Username")
@@ -985,8 +991,9 @@ with st.sidebar:
     st.markdown("<div class='side-user'>" + ("Demo mode · sample data" if who["mode"] == "demo" else
                 f"Signed in as <b>{_html.escape(who['name'])}</b>") + "</div>", unsafe_allow_html=True)
     if st.button("Log out", key="logout", use_container_width=True):
-        for k in ("auth", "files", "workspaces"):
-            st.session_state.pop(k, None)
+        for k in list(st.session_state.keys()):  # data, chat, scenarios, page: nothing carries over
+            if k != "ai_used":  # the per-session AI question limit survives a log out
+                del st.session_state[k]
         st.session_state.logged_out = True
         st.query_params.clear()  # drop ?demo=1 so the welcome page stays up
         st.rerun()
@@ -1030,8 +1037,14 @@ with st.spinner("Preparing your books..."):
         own_err = None
         if own:
             try:
-                df, n_llm, import_report = load_and_label(own["bytes"], float(st.session_state.opening_val),
-                                                          has_key, False)
+                # read and categorise once per file; the opening balance is applied afterwards so changing it
+                # doesn't re-run the AI categorisation (and its wait) every time
+                df, n_llm, import_report = load_and_label(own["bytes"], 0.0, has_key, False)
+                if import_report is not None and not import_report.get("has_balance"):
+                    opening = float(st.session_state.opening_val)
+                    df = df.assign(balance=(df["balance"] + opening).round(2))
+                    import_report = {**import_report, "cs_opening": round(import_report["cs_opening"] + opening, 2),
+                                     "cs_closing": round(import_report["cs_closing"] + opening, 2)}
                 fc = get_forecast(("own", hash(own["bytes"]), float(st.session_state.opening_val)), df)
             except Exception as exc:  # any unreadable file gets a plain message, never a traceback
                 own_err = load_error_text(exc)
@@ -1187,7 +1200,7 @@ def reco_card(r: RC.Recommendation) -> str:
     return (f"<div style='--tone:{col}'><div class='rc-top'><span class='rc-k'>{_html.escape(r.label)}</span>"
             f"<span class='bm-pill' style='color:{col};background:{bg}'>{lbl}</span></div>"
             f"<div class='rc-head'>{_html.escape(r.headline)}</div><ul class='rc-ev'>{ev}</ul>"
-            + (f"<div class='rc-sub'>Recommended actions</div><ol class='rc-act'>{acts}</ol>" if acts else "")
+            + (f"<div class='rc-sub'>Options to consider</div><ol class='rc-act'>{acts}</ol>" if acts else "")
             + (f"<div class='rc-src'>Playbook source · {_html.escape(RC.source_name(r.source))}</div>"
                if r.source else "") + "</div>")
 
@@ -1200,8 +1213,11 @@ def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tu
                 f"Tightest month: {plan['worst']:%b %Y}",
                 (f"Bad-case balance {money(plan['low'])} vs {money(plan['payroll'])} for one month of payroll. "
                  if plan["payroll"] else "")
-                + (f"{money(plan['gap'])} short in a bad month." if plan["gap"] else "Covered, even in a bad month."),
-                "warn" if plan["gap"] else "good"))
+                + (f"{money(plan['gap'])} short in a bad month." if plan["gap"] else
+                   "Covered, even in a bad month." if plan["payroll"] else
+                   f"Bad-case balance {money(plan['low'])}" + (", below zero." if plan["low"] < 0 else
+                                                              ", above zero (no payroll found in these books).")),
+                "warn" if plan["gap"] or plan["low"] < 0 else "good"))
     last_m = f"{h.index[-1]:%Y-%m}"
     prior = sorted(m for m in frame["month"].unique() if m < last_m)[-12:]
     by = frame[frame["amount"] < 0].groupby(["month", "category"])["amount"].sum().unstack(fill_value=0)
@@ -1303,6 +1319,10 @@ if page == "dash":
                         f"{bm_period} · sales {short_money(rev12)}</span></div>", unsafe_allow_html=True)
             st.markdown(html_table(["", "Blue Bean" if mode != "own" else "Yours", "Typical café", "",
                                     "Status", "Gap to typical"], bm_rows), unsafe_allow_html=True)
+            if mode == "own":
+                st.markdown("<div class='meta-line' style='color:#A8650F'>These ranges are for independent cafés. "
+                            "If your business isn't a café, its typical cost shares can be quite different, so read "
+                            "this table as a reference only.</div>", unsafe_allow_html=True)
             st.markdown("<div class='meta-line'>Typical ranges are rules of thumb for independent cafés from industry "
                         "sources (7shifts, Hospitality Growth Advisors, Bzz café benchmarks, FreshCup, ENERGY STAR). "
                         "Gap to typical = cost above the top of the range, per year at current sales. Full cost "
@@ -1455,12 +1475,15 @@ if page == "fc":
     payroll = -df[df["category"].isin(["Payroll", "Payroll Taxes"])].groupby("month")["amount"].sum().tail(6).mean()
     k1, k2, k3 = st.columns(3)
     proj_chg = float(table["balance"].iloc[-1] - hist["end_balance"].iloc[-1])
-    short_cover = pd.notna(payroll) and table.loc[worst, "balance_low"] < payroll
+    has_payroll = pd.notna(payroll) and payroll > 0
+    low_fc = float(table.loc[worst, "balance_low"])
+    short_cover = low_fc < payroll if has_payroll else low_fc < 0
     k1.metric(f"Projected balance · {table.index[-1]:%b %Y}", money(table["balance"].iloc[-1]),
               f"{money(proj_chg)} vs today", delta_arrow="up" if proj_chg >= 0 else "down",
               delta_color="green" if proj_chg >= 0 else "red")
     k2.metric(f"Lowest bad case · {worst:%b %Y}", money(table.loc[worst, "balance_low"]),
-              "Below one month of payroll" if short_cover else "Covers one month of payroll",
+              ("Below one month of payroll" if short_cover else "Covers one month of payroll") if has_payroll else
+              ("Below zero" if short_cover else "Stays above zero"),
               delta_arrow="down" if short_cover else "up", delta_color="red" if short_cover else "green")
     k3.metric("Projected net · 6 months", money(table["net"].sum()),
               f"{money(table['net'].mean())} per month on average", delta_color="off", delta_arrow="off")
@@ -1605,9 +1628,12 @@ if page == "sc":
                   f"{money(d_end)} vs base" if items else "Base forecast", delta_arrow="off" if not items else
                   ("up" if d_end >= 0 else "down"), delta_color="off" if not items else ("green" if d_end >= 0 else "red"))
         low = float(sc.loc[s_w, "balance_low"])
+        floor = pay_m if pay_m > 0 else 0.0  # no payroll in these books: measure against zero
+        ok_low = low >= floor
         k2.metric(f"Tightest month · {s_w:%b %Y}", money(low),
-                  "Covers payroll" if low >= pay_m else f"{money(pay_m - low)} below payroll",
-                  delta_arrow="up" if low >= pay_m else "down", delta_color="green" if low >= pay_m else "red")
+                  ("Covers payroll" if ok_low else f"{money(pay_m - low)} below payroll") if pay_m > 0 else
+                  ("Stays above zero" if ok_low else "Below zero"),
+                  delta_arrow="up" if ok_low else "down", delta_color="green" if ok_low else "red")
         k3.metric("Six-month net cash flow", money(sc["net"].sum()),
                   f"{money(sc['net'].sum() - table['net'].sum())} vs base" if items else "Base forecast",
                   delta_arrow="off", delta_color="off")
@@ -1681,13 +1707,22 @@ if page == "cmp":
         cut = b_df["date"].max()
         new_rows = a_df[a_df["date"] > cut]
         new_month = pd.Timestamp(a_fc.history.index[-1])
-        b_lbl, a_lbl = f"Books to {cut:%b %d}", f"With {new_month:%B} added"
-        page_head(f"Before and after {new_month:%B %Y}",
+        first_new = pd.Timestamp(b_fc.table.index[0]) if len(b_fc.table) else new_month
+        n_new = len([m for m in a_fc.history.index if m >= first_new])
+        if n_new == 0:  # only part of a month so far: name the days, not the last full month
+            d0, d1 = new_rows["date"].min(), new_rows["date"].max()
+            added = f"{d0:%b %d} – {d1:%b %d, %Y}"
+            a_lbl = f"With {d0:%b %d}–{d1:%d} added"
+        else:
+            added = f"{first_new:%b %Y} – {new_month:%b %Y}" if n_new > 1 else f"{new_month:%B %Y}"
+            a_lbl = f"With {new_month:%B} added" if n_new == 1 else f"With {first_new:%b}–{new_month:%b} added"
+        b_lbl = f"Books to {cut:%b %d}"
+        page_head(f"Before and after {added}",
                   f"{len(new_rows):,} new transactions appended to the history and reconciled to the bank")
 
-        # ---- forecast vs actual (the old books' forecast for the month that just happened)
-        f_row = b_fc.table.iloc[0] if len(b_fc.table) and b_fc.table.index[0] == new_month else None
-        act = a_fc.history.loc[new_month] if new_month in a_fc.history.index else None
+        # ---- forecast vs actual (the old books' forecast for the first month that has now happened)
+        f_row = b_fc.table.iloc[0] if len(b_fc.table) else None
+        act = a_fc.history.loc[first_new] if first_new in a_fc.history.index else None
         if f_row is not None and act is not None:
             inside = f_row["net_low"] <= act["net"] <= f_row["net_high"]
             err = act["net"] - f_row["net"]
@@ -1697,7 +1732,7 @@ if page == "cmp":
             verdict_c = IN_COLOR if inside else "#A8650F"
             st.markdown(
                 f"<div class='fva'>"
-                f"<div class='fva-left'><div class='fva-k'>Forecast vs actual · {new_month:%B %Y} net cash flow</div>"
+                f"<div class='fva-left'><div class='fva-k'>Forecast vs actual · {first_new:%B %Y} net cash flow</div>"
                 f"<div class='fva-nums'><div><div class='fva-l'>Forecast · {b_lbl}</div>"
                 f"<div class='fva-v'>{'+' if f_row['net'] >= 0 else '−'}{money(abs(f_row['net']))}</div></div>"
                 f"<div><div class='fva-l'>Actual</div><div class='fva-v' style='color:{verdict_c}'>"
@@ -1741,22 +1776,28 @@ if page == "cmp":
             ["Bad-case balance then", money(b_fc.table.loc[bw, "balance_low"]),
              money(a_fc.table.loc[aw, "balance_low"]),
              delta(a_fc.table.loc[aw, "balance_low"], b_fc.table.loc[bw, "balance_low"])],
-            [f"Projected balance · {a_fc.table.index[-2]:%b %Y}",
-             money(b_fc.table["balance"].iloc[-1]) if b_fc.table.index[-1] == a_fc.table.index[-2] else "—",
-             money(a_fc.table["balance"].iloc[-2]),
-             delta(a_fc.table["balance"].iloc[-2], b_fc.table["balance"].iloc[-1])
-             if b_fc.table.index[-1] == a_fc.table.index[-2] else ""],
+            # the same month in both forecasts: the last month the old forecast covers
+            [f"Projected balance · {pm:%b %Y}", money(b_fc.table.loc[pm, "balance"]),
+             money(a_fc.table.loc[pm, "balance"]), delta(a_fc.table.loc[pm, "balance"], b_fc.table.loc[pm, "balance"])]
+            if (pm := b_fc.table.index[-1]) in a_fc.table.index else
+            [f"Projected balance · {a_fc.table.index[-1]:%b %Y}", "—", money(a_fc.table["balance"].iloc[-1]), ""],
         ]
         cl, cr = st.columns([1, 1], gap="medium")
         with cl:
             with st.container(border=True):
                 st.markdown("<div class='section'>Key figures</div>", unsafe_allow_html=True)
-                st.markdown(html_table(["", f"To {cut:%b %d}", f"With {new_month:%b}", "Change"], rows)
+                st.markdown(html_table(["", f"To {cut:%b %d}", f"To {a_df['date'].max():%b %d}", "Change"], rows)
                             .replace("<table class='dtable fl'>", "<table class='dtable fl kf'>"),
                             unsafe_allow_html=True)
-                st.markdown(f"<div class='meta-line'>12-month figures are rolling: adding {new_month:%b %Y} "
-                            f"drops {new_month - pd.DateOffset(years=1):%b %Y} from the window.</div>",
-                            unsafe_allow_html=True)
+                if n_new:
+                    st.markdown(f"<div class='meta-line'>12-month figures are rolling: adding {added} drops "
+                                + (f"{first_new - pd.DateOffset(years=1):%b %Y} – " if n_new > 1 else "")
+                                + f"{new_month - pd.DateOffset(years=1):%b %Y} from the window.</div>",
+                                unsafe_allow_html=True)
+                else:
+                    st.markdown("<div class='meta-line'>The new rows cover only part of a month. Monthly figures "
+                                "and the forecast include it once the month is complete.</div>",
+                                unsafe_allow_html=True)
         with cr:
             with st.container(border=True):
                 st.markdown("<div class='section'>Forecast before and after</div>", unsafe_allow_html=True)
@@ -1787,18 +1828,25 @@ if page == "cmp":
         with c1:
             with st.container(border=True):
                 st.markdown(f"<div class='section'>Biggest category changes <span class='section-sub'>· "
-                            f"{new_month:%B} vs a typical month</span></div>", unsafe_allow_html=True)
+                            + (f"{new_month:%B} vs a typical month" if n_new else "waiting for a full month")
+                            + "</span></div>", unsafe_allow_html=True)
+                if not n_new:
+                    top = top.iloc[0:0]
+                    st.markdown("<div class='body-muted'>No complete new month yet, so there is nothing to compare."
+                                "</div>", unsafe_allow_html=True)
                 rows = []
                 for cat_name, r in top.iterrows():
                     rows.append([_html.escape(str(cat_name)), money(r["this"]), money(r["typical"]),
                                  money(r["ly"]) if ly_key in set(b_df["month"]) else "—",
                                  f"<span style='color:{IN_COLOR if r['diff'] >= 0 else OUT_COLOR}'>"
                                  f"{'+' if r['diff'] >= 0 else '−'}{money(abs(r['diff']))}</span>"])
-                st.markdown(html_table(["Category", f"{new_month:%b %Y}", "Typical month",
-                                        f"{new_month - pd.DateOffset(years=1):%b %Y}", "vs typical"], rows),
-                            unsafe_allow_html=True)
-                st.markdown("<div class='meta-line'>Typical month = average of the 12 months before "
-                            f"{new_month:%B}. Negative values are money out.</div>", unsafe_allow_html=True)
+                if rows:
+                    st.markdown(html_table(["Category", f"{new_month:%b %Y}", "Typical month",
+                                            f"{new_month - pd.DateOffset(years=1):%b %Y}", "vs typical"], rows),
+                                unsafe_allow_html=True)
+                if n_new:
+                    st.markdown("<div class='meta-line'>Typical month = average of the 12 months to "
+                                f"{cut:%B %Y}. Negative values are money out.</div>", unsafe_allow_html=True)
         with c2:
             with st.container(border=True):
                 known = set(b_df["description"].map(D.description_key))
@@ -1845,7 +1893,8 @@ if page == "chat":
         n_act, n_watch = sum(r.priority == "act" for r in recs), sum(r.priority == "watch" for r in recs)
         summary = " · ".join(x for x in (f"{n_act} priority" if n_act else "",
                                           f"{n_watch} to watch" if n_watch else "") if x) or "all on track"
-        with st.expander(f"Cost recommendations · {summary}", expanded=not ws["chat_log"]):
+        # closed until the owner opens it: recommendations only appear when asked for
+        with st.expander(f"Cost recommendations · {summary}", expanded=False):
             st.markdown("<div class='meta-line' style='margin:0 0 12px'>Each cost as a share of sales over the last "
                         "12 months against typical café ranges, with actions from the matching cost playbook.</div>",
                         unsafe_allow_html=True)
@@ -1872,7 +1921,18 @@ if page == "chat":
                     unsafe_allow_html=True)
     cols = st.columns(3)
     clicked = None
-    for i, q in enumerate(SUGGESTED):
+    suggested = SUGGESTED
+    if mode == "own":  # the café questions don't fit someone else's business or dates
+        fm, last_m = list(table.index), hist.index[-1]
+        suggested = [
+            f"Can we afford a $3,000 equipment purchase in {fm[min(2, len(fm) - 1)]:%B}?",
+            f"Will we be able to cover our bills in {fm[0]:%B}?",
+            f"Why was {last_m:%B %Y} different from {(last_m - pd.DateOffset(months=1)):%B %Y}?",
+            "When is our next estimated tax payment, and how much should we set aside?",
+            "Which costs have grown the most over the last year?",
+            f"What would hiring someone at $1,800 a month from {fm[min(1, len(fm) - 1)]:%B} do to our cash?",
+        ]
+    for i, q in enumerate(suggested):
         if cols[i % 3].button(q, key=f"sugg{i}", use_container_width=True, disabled=not has_key):
             clicked = q
     typed = st.container().chat_input("Ask about cash flow, spending, the forecast or a decision", disabled=not has_key,
@@ -1961,8 +2021,8 @@ if page == "how":
         f"<div class='step'><div class='step-n'>{n}</div><div class='step-t'>{t}</div><div class='step-b'>{b}</div>"
         "</div>" for n, t, b in steps) + "</div>", unsafe_allow_html=True)
     st.markdown("<div class='meta-line' style='margin-top:18px'>Privacy · Uploaded files are held in memory for the "
-                "session only and never saved. Only merchant descriptions and calculation results are sent to the "
-                "AI.</div>", unsafe_allow_html=True)
+                "session only and never saved. Only merchant descriptions, calculation results and, when a file's "
+                "columns can't be matched on their own, its column headers are sent to the AI.</div>", unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- data & uploads
 if page == "data":
