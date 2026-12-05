@@ -52,6 +52,9 @@ class Recommendation:
             if d[k] is not None:
                 d[k] = round(d[k], 1)
         d["amount"], d["gap"], d["impact"] = round(self.amount), round(self.gap), round(self.impact)
+        # spelled out so the AI never calls a share below the range "within range"
+        where = "below" if self.pct < self.low else "above" if self.pct > self.high else "within"
+        d["range_status"] = f"{where} the typical café range ({self.pct:.1f}% vs {self.low:.0f}–{self.high:.0f}%)"
         return d
 
 

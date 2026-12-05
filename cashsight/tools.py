@@ -211,7 +211,7 @@ class ToolBox:
                 raise ValueError(f"No data for '{area}'. Choose from: {', '.join(recommend.AREA_CATEGORIES)}")
         return {
             "window": "last 12 months of the books; prior_pct = the 12 months before",
-            "priority_key": "act = above the typical café range; watch = within range but rising; ok = no action needed",
+            "priority_key": "act = above the typical café range; watch = not above the range but rising (spend per delivery or share of sales); ok = no action needed. Say below / within / above the range exactly as range_status says.",
             "areas": [r.as_dict() for r in recs],
             "note": "Actions come from the playbook named in each area; cite its source.",
         }
