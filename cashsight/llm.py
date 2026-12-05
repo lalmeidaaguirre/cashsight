@@ -164,7 +164,8 @@ def chat(client: anthropic.Anthropic, tb: ToolBox, messages: list, effort: str =
                 trace.append({"tool": block.name, "input": dict(block.input), "output": output})
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": json.dumps(output)})
             except Exception as exc:  # report tool errors back to Claude so it can recover
-                trace.append({"tool": block.name, "input": dict(block.input), "error": str(exc)})
+                trace.append({"tool": block.name, "input": dict(block.input),
+                              "error": "This calculation couldn't run with those inputs."})
                 results.append({"type": "tool_result", "tool_use_id": block.id,
                                 "content": f"Error: {exc}", "is_error": True})
         messages.append({"role": "user", "content": results})

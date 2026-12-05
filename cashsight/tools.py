@@ -222,8 +222,9 @@ class ToolBox:
 
     # ------------------------------------------------------------- dispatcher
     def run(self, name: str, args: dict) -> dict:
-        fn = getattr(self, name, None)
-        if name.startswith("_") or name == "run" or fn is None:
+        allowed = {t["name"] for t in TOOL_SCHEMAS}
+        fn = getattr(self, name, None) if name in allowed else None
+        if fn is None:
             raise ValueError(f"Unknown tool {name}")
         return fn(**args)
 
