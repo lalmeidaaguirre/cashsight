@@ -54,8 +54,12 @@ html, body, .stApp, [class*="st-"], button, input, textarea { font-family: 'IBM 
 }
 header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stAppDeployButton"], [data-testid="stDecoration"] { display: none; }
-.block-container { max-width: 1180px; padding-top: 2.2rem; }
-[data-testid="stSidebar"] { background: #DCE4DA; border-right: 1px solid #DDE4DC; }
+.block-container { max-width: 1320px; padding-top: 1.6rem; padding-left: 2.2rem; padding-right: 2.2rem; }
+[data-testid="stSidebar"] { background:
+    radial-gradient(420px 260px at 20% 0%, rgba(255,255,255,0.55), transparent 70%),
+    radial-gradient(380px 300px at 100% 100%, rgba(30,107,70,0.10), transparent 70%),
+    linear-gradient(180deg, #DCE5DA, #D3DED1);
+  border-right: 1px solid rgba(255,255,255,0.6); box-shadow: 1px 0 0 rgba(20,35,28,0.06); }
 
 /* pill tabs */
 [role="tablist"] { gap: 8px !important; border-bottom: none !important; box-shadow: none !important;
@@ -143,7 +147,7 @@ table.tx td { padding: 10px 6px; border: none; vertical-align: middle; }
 .tx-amt { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* layout scale: wider canvas on large screens / projectors */
-@media (min-width: 1600px) { .block-container { max-width: 1340px; } }
+@media (min-width: 1600px) { .block-container { max-width: 1480px; } }
 .hero-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
 .hero-row .hero-delta { margin-top: 0; }
 .hero-note { color: #5E6B63; font-size: 0.85rem; }
@@ -456,6 +460,59 @@ table.dtable th { background: transparent !important; color: #6F7C74 !important;
 @keyframes lp-rise { from { opacity: 0.25; transform: translateY(40px); } to { opacity: 1; transform: none; } }
 @keyframes lp-fade { from { opacity: 0; } to { opacity: 1; } }
 
+/* ---- glass navigation (sidebar on desktop and tablet, a swipeable row on phones) ---- */
+.st-key-sidenav { gap: 8px !important; margin-top: 4px; }
+.st-key-sidenav .stButton button, .st-key-mnav .stButton button {
+  justify-content: flex-start !important; text-align: left; gap: 12px;
+  min-height: 50px; padding: 12px 16px !important; border-radius: 16px !important;
+  background: linear-gradient(135deg, rgba(255,255,255,0.62), rgba(255,255,255,0.28)) !important;
+  border: 1px solid rgba(255,255,255,0.75) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%);
+  box-shadow: 0 10px 24px -14px rgba(20,35,28,0.35), 0 1px 2px rgba(20,35,28,0.06),
+              inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(20,35,28,0.04) !important;
+  color: #33433A !important; cursor: pointer;
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease; }
+.st-key-sidenav .stButton button p, .st-key-mnav .stButton button p { font-weight: 600 !important; font-size: 0.95rem;
+  color: inherit !important; text-align: left; }
+.st-key-sidenav .stButton button [data-testid="stIconMaterial"], .st-key-mnav .stButton button [data-testid="stIconMaterial"] {
+  color: #1E6B46; font-size: 1.25rem; }
+.st-key-sidenav .stButton button > div, .st-key-mnav .stButton button > div { justify-content: flex-start !important; width: 100%; }
+.st-key-sidenav .stButton button:hover, .st-key-mnav .stButton button:hover {
+  background: linear-gradient(135deg, rgba(255,255,255,0.85), rgba(255,255,255,0.45)) !important;
+  color: #14231C !important; transform: translateX(2px);
+  box-shadow: 0 14px 28px -14px rgba(20,35,28,0.40), inset 0 1px 0 #FFFFFF !important; }
+.st-key-sidenav .stButton button:focus-visible, .st-key-mnav .stButton button:focus-visible {
+  outline: 2px solid rgba(30,107,70,0.55); outline-offset: 2px; }
+.st-key-sidenav .stButton button[kind="primary"], .st-key-mnav .stButton button[kind="primary"],
+.st-key-sidenav [data-testid="stBaseButton-primary"], .st-key-mnav [data-testid="stBaseButton-primary"] {
+  background: linear-gradient(135deg, rgba(48,140,96,0.95), rgba(26,96,63,0.95)) !important;
+  border: 1px solid rgba(255,255,255,0.35) !important; color: #FFFFFF !important;
+  box-shadow: 0 12px 26px -10px rgba(30,107,70,0.55), inset 0 1px 0 rgba(255,255,255,0.35) !important; }
+.st-key-sidenav [data-testid="stBaseButton-primary"] [data-testid="stIconMaterial"],
+.st-key-mnav [data-testid="stBaseButton-primary"] [data-testid="stIconMaterial"] { color: #FFFFFF; }
+.st-key-sidenav [data-testid="stBaseButton-primary"]:hover { transform: translateX(2px); filter: brightness(1.05); }
+.nav-sep { height: 1px; margin: 10px 4px 2px; background: linear-gradient(90deg, transparent, rgba(20,35,28,0.14), transparent); }
+.nav-label { color: #6F7C74; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+  margin: 6px 4px 0; }
+[data-testid="stSidebar"] .side-tag { margin-bottom: 16px; }
+[data-testid="stSidebar"] .ai-status { margin-top: 18px; }
+/* phone row: hidden while the sidebar is on screen */
+.st-key-mnav { display: none !important; }
+/* clickable dataset pill in the header */
+.st-key-ds_pill button { border-radius: 999px !important; border: 1px solid rgba(30,107,70,0.35) !important;
+  background: rgba(30,107,70,0.08) !important; color: #1E6B46 !important; padding: 6px 14px !important;
+  min-height: 0 !important; box-shadow: none !important; }
+.st-key-ds_pill button p { color: #1E6B46 !important; font-size: 0.8rem !important; font-weight: 600 !important; }
+.st-key-ds_pill button:hover { background: rgba(30,107,70,0.14) !important; }
+.st-key-topbar { align-items: center; margin-bottom: 14px; }
+.st-key-topbar .topbar { margin: 0; }
+/* data & uploads page */
+.ds-t { font-weight: 700; color: #14231C; font-size: 1.02rem; }
+.ds-b { color: #5E6B63; font-size: 0.84rem; margin: 4px 0 12px; line-height: 1.45; min-height: 2.4em; }
+.ds-on { display: inline-block; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: #1E6B46; background: rgba(30,107,70,0.10); border-radius: 999px; padding: 2px 10px; margin-left: 8px;
+  vertical-align: middle; }
+
 /* ---- tablet and phone: narrow screens, plus touch tablets in landscape (mouse desktops are unchanged) ---- */
 @media (max-width: 1024px), (hover: none) and (pointer: coarse) and (max-width: 1400px) {
   .block-container { padding-left: 1.4rem; padding-right: 1.4rem; }
@@ -475,6 +532,14 @@ table.dtable th { background: transparent !important; color: #6F7C74 !important;
 }
 @media (max-width: 640px) {
   .block-container { padding: 1.2rem 1rem 3rem; }
+  .st-key-mnav { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; gap: 8px !important;
+    margin: 22px -1rem 8px; padding: 4px 1rem 10px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain; }
+  .st-key-mnav::-webkit-scrollbar { display: none; }
+  .st-key-mnav > div { flex: none !important; width: auto !important; }
+  .st-key-mnav .stButton button { min-height: 42px; padding: 8px 14px !important; border-radius: 999px !important; }
+  .st-key-mnav .stButton button p { white-space: nowrap; font-size: 0.88rem; }
+  .st-key-mnav .stButton button:hover { transform: none; }
   .topbar { flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
   .pill { max-width: 100%; }
   .biz, .page-title { font-size: 1.35rem; }
@@ -621,10 +686,38 @@ st.session_state.setdefault("files", {})
 st.session_state.setdefault("opening_val", 0.0)
 st.session_state.setdefault("workspaces", {})
 st.session_state.setdefault("ai_used", 0)  # AI calls this browser session, across every dataset
+st.session_state.setdefault("page", "dash")
+st.session_state.setdefault("ds_mode", "history")
 MODES = {"history": "Sample history", "append": "History + new month", "own": "Own bank export"}
 MODE_CAPTIONS = ["Blue Bean Café · Nov 2023 – Oct 2026", "Append a new month to the history",
                  "Analyse a complete export"]
 FILE_TYPES = ["csv", "xlsx", "xls"]
+PAGES = [("dash", "Dashboard", ":material/space_dashboard:"),
+         ("fc", "Forecast", ":material/show_chart:"),
+         ("sc", "Scenarios", ":material/tune:"),
+         ("cmp", "Compare", ":material/compare_arrows:"),
+         ("chat", "Ask CashSight", ":material/forum:"),
+         ("brief", "Briefing", ":material/article:"),
+         ("how", "How it works", ":material/info:")]
+DATA_PAGE = ("data", "Data & uploads", ":material/upload_file:")
+
+
+def go_to(page: str) -> None:
+    st.session_state.page = page
+
+
+def set_mode(m: str) -> None:
+    st.session_state.ds_mode = m
+
+
+def nav_buttons(prefix: str) -> None:
+    """The page menu: big glass buttons, the whole button is the click target."""
+    current = st.session_state.page
+    for key, label, icon in PAGES + [DATA_PAGE]:
+        if key == "data" and prefix == "nav":
+            st.markdown("<div class='nav-sep'></div>", unsafe_allow_html=True)
+        st.button(label, key=f"{prefix}_{key}", icon=icon, use_container_width=True,
+                  type="primary" if key == current else "secondary", on_click=go_to, args=(key,))
 
 
 def _store_upload(slot: str) -> None:
@@ -664,6 +757,12 @@ def count_ai_call() -> None:
 @st.cache_data(show_spinner=False)
 def get_forecast(data_key, _df):
     return forecast_cashflow(_df)
+
+
+def go_data_button() -> None:
+    _, mid, _ = st.columns([2, 1, 2])
+    mid.button("Open Data & uploads", key="go_data", type="primary", icon=":material/upload_file:",
+               use_container_width=True, on_click=go_to, args=("data",))
 
 
 def empty_state(title: str, body: str) -> None:
@@ -868,39 +967,14 @@ if not st.session_state.get("auth"):
     welcome(_wdf, get_forecast(("history", len(_wdf)), _wdf))
     st.stop()
 
+page = st.session_state.page
+mode = st.session_state.ds_mode
+slot = None if mode == "history" else mode
 with st.sidebar:
     st.markdown("<div class='brand'>Cash<span>Sight</span></div>"
                 "<div class='side-tag'>Cash-flow intelligence for small businesses</div>", unsafe_allow_html=True)
-    st.markdown("<div class='side-label'>Dataset</div>", unsafe_allow_html=True)
-    mode = st.radio("Dataset", list(MODES), format_func=MODES.get, captions=MODE_CAPTIONS, key="mode",
-                    label_visibility="collapsed")
-    slot = None if mode == "history" else mode
-    report_ph = None
-    if slot:
-        st.markdown(f"<div class='side-label'>{'New transactions' if slot == 'append' else 'Bank export'}</div>",
-                    unsafe_allow_html=True)
-        stored = st.session_state.files.get(slot)
-        if stored:
-            st.markdown(f"<div class='file-chip'><div class='file-name'>{_html.escape(stored['name'])}</div>"
-                        f"<div class='file-meta'>{len(stored['bytes']) / 1024:.1f} KB · kept for this session</div>"
-                        "</div>", unsafe_allow_html=True)
-            if st.button("Remove file", key=f"rm_{slot}", use_container_width=True):
-                st.session_state.files.pop(slot, None)
-                st.rerun()
-        else:
-            st.file_uploader(
-                "Upload", type=FILE_TYPES, key=f"up_{slot}", on_change=_store_upload, args=(slot,),
-                label_visibility="collapsed",
-                help="Any bank's CSV or Excel export with a date, a description and either an amount column or "
-                     "debit/credit columns. Title rows, mixed date formats, currency symbols, pending items, "
-                     "totals and duplicates are handled automatically.")
-            st.markdown(f"<div class='side-hint'>CSV or Excel, up to {MAX_FILE_MB} MB · stays in memory for this session only</div>",
-                        unsafe_allow_html=True)
-        if slot == "own":
-            st.session_state.opening_val = st.number_input(
-                "Opening balance", value=float(st.session_state.opening_val), step=500.0, format="%.2f",
-                help="Used only when the export has no running balance column.")
-        report_ph = st.empty()
+    with st.container(key="sidenav"):
+        nav_buttons("nav")
     st.markdown(
         "<div class='ai-status'><span class='dot' style='background:{c}'></span>AI analyst · {s}</div>".format(
             c="#1E6B46" if has_key else "#8D9991", s="Connected" if has_key else "Offline (no API key)"),
@@ -933,32 +1007,46 @@ with st.spinner("Preparing your books..."):
             upd_err = load_error_text(exc)
 
     import_report = None
+    own_err = None
     if mode == "history":
         df, n_llm, fc = base_df, base_llm, base_fc
     elif mode == "append":
-        if not append_file:
-            empty_state("Add a new month to the history",
-                        "Upload the latest bank export in the sidebar. CashSight cleans it, appends it after "
-                        f"{base_df['date'].max():%b %d, %Y}, carries the balance forward and reconciles it against "
-                        "the bank's own balance. Then use <b>Compare</b> to see what changed.")
-            st.stop()
-        if upd_err:
-            empty_state("That file couldn't be used", _html.escape(upd_err))
-            st.stop()
-        df, n_llm, import_report, fc = upd
+        if upd is None:
+            if page != "data":
+                if upd_err:
+                    empty_state("That file couldn't be used", _html.escape(upd_err))
+                else:
+                    empty_state("Add a new month to the history",
+                                "Open <b>Data & uploads</b> and upload the latest bank export. CashSight cleans it, "
+                                f"appends it after {base_df['date'].max():%b %d, %Y}, carries the balance forward and "
+                                "reconciles it against the bank's own balance. Then use <b>Compare</b> to see what changed.")
+                go_data_button()
+                st.stop()
+            df, n_llm, fc = base_df, base_llm, base_fc
+        else:
+            df, n_llm, import_report, fc = upd
     else:
         own = st.session_state.files.get("own")
-        if not own:
-            empty_state("Analyse your own bank export",
-                        "Upload a CSV or Excel export with at least three full months of transactions. "
-                        "CashSight cleans and categorises it, then builds the dashboard, forecast and reports.")
-            st.stop()
-        try:
-            df, n_llm, import_report = load_and_label(own["bytes"], float(st.session_state.opening_val), has_key, False)
-            fc = get_forecast(("own", hash(own["bytes"]), float(st.session_state.opening_val)), df)
-        except Exception as exc:  # any unreadable file gets a plain message, never a traceback
-            empty_state("That file couldn't be used", _html.escape(load_error_text(exc)))
-            st.stop()
+        own_err = None
+        if own:
+            try:
+                df, n_llm, import_report = load_and_label(own["bytes"], float(st.session_state.opening_val),
+                                                          has_key, False)
+                fc = get_forecast(("own", hash(own["bytes"]), float(st.session_state.opening_val)), df)
+            except Exception as exc:  # any unreadable file gets a plain message, never a traceback
+                own_err = load_error_text(exc)
+        if not own or own_err:
+            if page != "data":
+                if own_err:
+                    empty_state("That file couldn't be used", _html.escape(own_err))
+                else:
+                    empty_state("Analyse your own bank export",
+                                "Open <b>Data & uploads</b> and upload a CSV or Excel export with at least three full "
+                                "months of transactions. CashSight cleans and categorises it, then builds the "
+                                "dashboard, forecast and reports.")
+                go_data_button()
+                st.stop()
+            df, n_llm, fc = base_df, base_llm, base_fc
 
 tb = ToolBox(df, fc)
 hist, table = fc.history, fc.table
@@ -966,7 +1054,8 @@ append = mode == "append"
 file_bytes = (st.session_state.files.get(slot) or {}).get("bytes") if slot else None
 data_id = hash((mode, file_bytes or b"history", len(df), float(st.session_state.opening_val) if mode == "own" else 0))
 
-if import_report and report_ph is not None:
+report_html = None
+if import_report:
     r = import_report
     dr = r.get("date_range")
     lines = [f"<b style='color:#14231C'>{r.get('added', 0):,}</b> transactions imported"
@@ -1007,8 +1096,8 @@ if import_report and report_ph is not None:
         body += rec + row
     status = ("<span style='color:#1E6B46'>Reconciled</span>" if ok_all and r.get("bank_closing") is not None
               else "<span style='color:#A8650F'>Review</span>" if not ok_all else "")
-    report_ph.markdown(f"<div class='imp'><div class='imp-head'><span>Import summary</span>{status}</div>"
-                       f"<div class='imp-lead'>{lines[0]}</div>{body}</div>", unsafe_allow_html=True)
+    report_html = (f"<div class='imp'><div class='imp-head'><span>Import summary</span>{status}</div>"
+                   f"<div class='imp-lead'>{lines[0]}</div>{body}</div>")
 
 # per-dataset workspace: chat and briefing are kept for each dataset separately
 ws = st.session_state.workspaces.setdefault(data_id, {"api_messages": [], "chat_log": [], "questions": 0,
@@ -1017,15 +1106,17 @@ ws = st.session_state.workspaces.setdefault(data_id, {"api_messages": [], "chat_
 # --------------------------------------------------------------------------- header
 biz = "Blue Bean Café" if mode != "own" else "Your business"
 ds_label = {"history": "Sample history",
-            "append": f"History + {df['date'].max():%B %Y}",
+            "append": f"History + {df['date'].max():%B %Y}" if upd is not None else "History + new month",
             "own": (st.session_state.files.get("own") or {}).get("name", "Own export")}[mode]
-st.markdown(
-    f"<div class='topbar'><div><div class='biz'>{_html.escape(biz)}</div>"
-    f"<div class='biz-sub'>{df['date'].min():%b %Y} – {df['date'].max():%b %d, %Y} · {len(df):,} transactions</div></div>"
-    f"<div class='pill'>{_html.escape(ds_label)}</div></div>", unsafe_allow_html=True)
-
-tab_dash, tab_fc, tab_sc, tab_cmp, tab_chat, tab_brief, tab_how = st.tabs(
-    ["Dashboard", "Forecast", "Scenarios", "Compare", "Ask CashSight", "Briefing", "How it works"])
+with st.container(key="mnav", horizontal=True, wrap=False):
+    nav_buttons("mnav")
+with st.container(key="topbar", horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+    st.markdown(
+        f"<div class='topbar'><div><div class='biz'>{_html.escape(biz)}</div>"
+        f"<div class='biz-sub'>{df['date'].min():%b %Y} – {df['date'].max():%b %d, %Y} · {len(df):,} transactions"
+        "</div></div></div>", unsafe_allow_html=True)
+    st.button(ds_label if len(ds_label) <= 32 else ds_label[:30] + "…", key="ds_pill", icon=":material/database:",
+              help="Change the data or upload a bank export", on_click=go_to, args=("data",), width="content")
 
 # --------------------------------------------------------------------------- shared page helpers
 def page_head(title: str, sub: str = "") -> None:
@@ -1126,7 +1217,7 @@ def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tu
 
 
 # --------------------------------------------------------------------------- dashboard
-with tab_dash:
+if page == "dash":
     import html as _html
 
     _tone = {"warn": "#A8650F", "good": IN_COLOR, "neutral": "#2C5A87"}
@@ -1351,7 +1442,7 @@ with tab_dash:
 
 # --------------------------------------------------------------------------- forecast
 
-with tab_fc:
+if page == "fc":
     bt = fc.backtest
     sub = fc.method
     if bt.get("months"):
@@ -1405,6 +1496,11 @@ SC_KEYS = {"sc_hire_on": False, "sc_hire_cost": 1800.0, "sc_hire_month": 1,
            "sc_defer_on": False, "sc_defer_bill": 0, "sc_defer_month": 2}
 
 
+for _k in list(SC_KEYS) + ["sc_name"]:
+    if _k in st.session_state:  # widget values would otherwise be dropped while another page is open
+        st.session_state[_k] = st.session_state[_k]
+
+
 def _load_scenario(params: dict) -> None:
     for k, v in params.items():
         st.session_state[k] = v
@@ -1414,7 +1510,7 @@ def _reset_scenario() -> None:
     _load_scenario(SC_KEYS)
 
 
-with tab_sc:
+if page == "sc":
     page_head("Scenario planner",
               "Test a decision before you make it. Changes apply on top of the six-month forecast; the same "
               "calculation answers what-if questions in Ask CashSight.")
@@ -1570,13 +1666,13 @@ with tab_sc:
                             unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- compare
-with tab_cmp:
+if page == "cmp":
     if upd is None:
         if upd_err:
             empty_state("Comparison unavailable", _html.escape(upd_err))
         else:
             empty_state("Compare before and after a new month",
-                        "Choose <b>History + new month</b> in the sidebar and upload the latest bank export. "
+                        "Open <b>Data & uploads</b>, choose <b>History + new month</b> and upload the latest bank export. "
                         "This view then sets the books to "
                         f"{base_df['date'].max():%b %d, %Y} beside the updated books: balances, cash flow, "
                         "forecast accuracy and what changed.")
@@ -1734,10 +1830,10 @@ OFFLINE_NOTE = ("<div class='offline'><span class='dot' style='background:#8D999
 
 AVATARS = {"user": ":material/person:", "assistant": ":material/insights:"}
 
-with tab_chat:
+if page == "chat":
     page_head("Ask CashSight",
               "Answers are computed from your books and forecast, with official IRS, Texas Comptroller and SBA "
-              "guidance and sourced cost playbooks. Every figure can be traced to the calculation behind it. "
+              "guidance and sourced cost playbooks. Every figure comes from your own books, never a guess. "
               "Recommendations are suggestions to weigh, not tax, legal or investment advice.")
     if not has_key:
         st.markdown(OFFLINE_NOTE, unsafe_allow_html=True)
@@ -1772,11 +1868,6 @@ with tab_chat:
     for turn in ws["chat_log"]:
         with st.chat_message(turn["role"], avatar=AVATARS[turn["role"]]):
             st.markdown(turn["text"])
-            if turn.get("tools"):
-                with st.expander(f"Calculations used · {len(turn['tools'])}"):
-                    for call in turn["tools"]:
-                        st.markdown(f"**{call['tool']}** `{json.dumps(call['input'])}`")
-                        st.json(call.get("output", {"error": call.get("error")}), expanded=False)
 
     if not ws["chat_log"]:
         st.markdown("<div class='side-label' style='margin-top:6px'>Suggested questions</div>",
@@ -1786,7 +1877,7 @@ with tab_chat:
     for i, q in enumerate(SUGGESTED):
         if cols[i % 3].button(q, key=f"sugg{i}", use_container_width=True, disabled=not has_key):
             clicked = q
-    typed = st.chat_input("Ask about cash flow, spending, the forecast or a decision", disabled=not has_key,
+    typed = st.container().chat_input("Ask about cash flow, spending, the forecast or a decision", disabled=not has_key,
                           max_chars=MAX_QUESTION_CHARS)
     question = typed or clicked or reco_clicked
 
@@ -1824,7 +1915,7 @@ with tab_chat:
         st.rerun()
 
 # --------------------------------------------------------------------------- briefing
-with tab_brief:
+if page == "brief":
     last_month = hist.index[-1].strftime("%B %Y")
     page_head(f"Monthly briefing · {last_month}",
               "A one-page review of the last month and the next three, with three recommended actions. "
@@ -1852,7 +1943,7 @@ with tab_brief:
         st.download_button("Download briefing", text, file_name=f"cashsight-briefing-{hist.index[-1]:%Y-%m}.md")
 
 # --------------------------------------------------------------------------- how it works
-with tab_how:
+if page == "how":
     page_head("How CashSight works", "From a raw bank export to a forecast and decisions in five steps.")
     steps = [
         ("01", "Clean", "Any bank export (CSV or Excel) is normalised: header detection, mixed date formats, "
@@ -1874,3 +1965,65 @@ with tab_how:
     st.markdown("<div class='meta-line' style='margin-top:18px'>Privacy · Uploaded files are held in memory for the "
                 "session only and never saved. Only merchant descriptions and calculation results are sent to the "
                 "AI.</div>", unsafe_allow_html=True)
+
+# --------------------------------------------------------------------------- data & uploads
+if page == "data":
+    page_head("Data & uploads",
+              "Choose which books CashSight analyses. Uploaded files stay in memory for this session only and are "
+              "never saved.")
+    ds_info = {"history": ("Sample history", "Blue Bean Café · three years of bank transactions, Nov 2023 – Oct 2026.",
+                           ":material/storefront:"),
+               "append": ("History + new month", f"Add the latest month to the history. CashSight appends it after "
+                          f"{base_df['date'].max():%b %d, %Y} and reconciles it to the bank.", ":material/add_chart:"),
+               "own": ("Own bank export", "Analyse your own business from a complete CSV or Excel bank export.",
+                       ":material/account_balance:")}
+    for col, (m, (title, blurb, icon)) in zip(st.columns(3, gap="small"), ds_info.items()):
+        with col, st.container(border=True, key=f"ds_{m}"):
+            on = m == mode
+            st.markdown(f"<div class='ds-t'>{title}" + ("<span class='ds-on'>In use</span>" if on else "")
+                        + f"</div><div class='ds-b'>{_html.escape(blurb)}</div>", unsafe_allow_html=True)
+            st.button("Selected" if on else "Use this", key=f"use_{m}", icon=icon, use_container_width=True,
+                      type="primary" if on else "secondary", disabled=on, on_click=set_mode, args=(m,))
+
+    if slot:
+        st.write("")
+        up_col, rep_col = st.columns([3, 2], gap="medium")
+        with up_col, st.container(border=True):
+            st.markdown(f"<div class='section'>{'Upload the new month' if slot == 'append' else 'Upload your bank export'}"
+                        "</div>", unsafe_allow_html=True)
+            stored = st.session_state.files.get(slot)
+            if stored:
+                st.markdown(f"<div class='file-chip'><div class='file-name'>{_html.escape(stored['name'])}</div>"
+                            f"<div class='file-meta'>{len(stored['bytes']) / 1024:.1f} KB · kept for this session</div>"
+                            "</div>", unsafe_allow_html=True)
+                if st.button("Remove file", key=f"rm_{slot}", icon=":material/delete:"):
+                    st.session_state.files.pop(slot, None)
+                    st.rerun()
+            else:
+                st.file_uploader(
+                    "Upload", type=FILE_TYPES, key=f"up_{slot}", on_change=_store_upload, args=(slot,),
+                    label_visibility="collapsed",
+                    help="Any bank's CSV or Excel export with a date, a description and either an amount column or "
+                         "debit/credit columns. Title rows, mixed date formats, currency symbols, pending items, "
+                         "totals and duplicates are handled automatically.")
+                st.markdown(f"<div class='side-hint' style='margin-top:4px'>CSV or Excel, up to {MAX_FILE_MB} MB · "
+                            "stays in memory for this session only</div>", unsafe_allow_html=True)
+            if slot == "own":
+                st.session_state.opening_val = st.number_input(
+                    "Opening balance", value=float(st.session_state.opening_val), step=500.0, format="%.2f",
+                    help="Used only when the export has no running balance column.")
+        with rep_col:
+            err = upd_err if slot == "append" else own_err
+            if err:
+                st.markdown(f"<div class='offline'>{_html.escape(err)}</div>", unsafe_allow_html=True)
+            elif report_html:
+                st.markdown(report_html, unsafe_allow_html=True)
+                st.button("See the dashboard", key="to_dash", icon=":material/space_dashboard:", type="primary",
+                          use_container_width=True, on_click=go_to, args=("dash",))
+            else:
+                st.markdown("<div class='imp'><div class='imp-head'><span>What happens next</span></div>"
+                            "<div class='imp-row'>CashSight cleans the file: title rows, date formats, pending items, "
+                            "totals and duplicates</div><div class='imp-row'>Merchants are named and categorised</div>"
+                            "<div class='imp-row'>The balance is reconciled against the bank's own balance</div>"
+                            "<div class='imp-row'>The dashboard, forecast and Ask CashSight update to the new books"
+                            "</div></div>", unsafe_allow_html=True)
