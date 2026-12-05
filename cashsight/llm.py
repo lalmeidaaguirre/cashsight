@@ -184,7 +184,7 @@ Format (Markdown, under 300 words):
 ### Worth a look
 Up to 3 bullets: cost areas above or trending toward the top of the typical café range (from cost_recommendations, labelled "Priority" or "Watch", with one playbook action each phrased as an option), then unusual charges or recurring costs worth checking.
 ### Recommendations to consider
-Exactly 3 numbered recommendations with dollar amounts and dates, each phrased as a suggestion for the owner to decide on (for example "Consider...", "You could..."), never as an order. Cite knowledge-base sources in brackets when a rule is involved. Describe future figures as expected or estimated, not certain.
+Exactly 3 numbered recommendations with dollar amounts and dates, each phrased as a suggestion for the owner to decide on, never as an order. Start every recommendation with "Consider", "You could" or "I'd recommend"; never start one with a bare verb such as "Set aside", "Keep", "Cut" or "Pay". Cite knowledge-base sources in brackets when a rule is involved. Describe future figures as expected or estimated, not certain.
 
 DATA:
 {data}"""
