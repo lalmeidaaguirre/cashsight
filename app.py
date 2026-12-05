@@ -792,25 +792,17 @@ def payroll_month(frame: pd.DataFrame) -> float:
 
 
 def cash_plan(frame: pd.DataFrame, tab: pd.DataFrame) -> dict:
-    """Tightest forecast month vs one month of payroll, and a concrete way to close any gap."""
+    """Tightest forecast month vs one month of payroll (facts only: advice comes from Ask CashSight)."""
     worst = tab["balance_low"].idxmin()
     low = float(tab.loc[worst, "balance_low"])
     pay = payroll_month(frame)
     gap = max(pay - low, 0.0)
-    draws = -frame[frame["category"] == "Owner Draw"].groupby("month")["amount"].sum().tail(6)
-    draw = float(draws.mean()) if len(draws) else 0.0
-    months_to = max(1, (worst.year - frame["date"].max().year) * 12 + worst.month - frame["date"].max().month)
     if gap <= 0:
-        rec = (f"Cash covers a full month of payroll in every month ahead, even in a bad month. "
-               f"Headroom at the tightest point ({worst:%b %Y}): {money(low - pay)}.")
-    elif draw > 0 and draw * months_to >= gap:
-        n = int(-(-gap // draw))
-        rec = (f"Build a {money(gap)} buffer before {worst:%B}: pausing the {money(draw)} monthly owner draw for "
-               f"{n} month{'s' if n > 1 else ''} closes the gap.")
+        summary = (f"Cash covers a full month of payroll in every month ahead, even in a bad month. "
+                   f"Headroom at the tightest point ({worst:%b %Y}): {money(low - pay)}.")
     else:
-        rec = (f"Build a {money(gap)} buffer before {worst:%B}: trim discretionary spend, bring forward catering "
-               f"invoices, or arrange a short-term line of credit.")
-    return {"worst": worst, "low": low, "payroll": pay, "gap": gap, "rec": rec}
+        summary = f"In a bad month the balance is {money(gap)} short of one month of payroll in {worst:%B %Y}."
+    return {"worst": worst, "low": low, "payroll": pay, "gap": gap, "summary": summary}
 
 
 def forecast_figure(series: list[tuple], height: int = 420) -> go.Figure:
@@ -899,13 +891,12 @@ def welcome(frame: pd.DataFrame, fc_) -> None:
     tab = fc_.table
     plan = cash_plan(frame, tab)
     worst, low, pay, gap = plan["worst"], plan["low"], plan["payroll"], plan["gap"]
-    month_before = (worst - pd.DateOffset(months=1)).strftime("%b")
     screen, far = img_uri("hero-forecast.jpg"), img_uri("hero-dashboard.jpg")
     slip_rows = (f"<div class='lp-slip-r'><span>Tightest month</span><b>{worst:%b %Y}</b></div>"
                  f"<div class='lp-slip-r'><span>Bad-case balance</span><b>{money(low)}</b></div>"
                  f"<div class='lp-slip-r'><span>1 month payroll</span><b>{money(pay)}</b></div>"
                  "<div class='lp-slip-hr'></div>"
-                 + (f"<div class='lp-slip-r tot'><span>Buffer by {month_before}</span><b>{money(gap)}</b></div>" if gap
+                 + (f"<div class='lp-slip-r tot'><span>Payroll gap, {worst:%b}</span><b>{money(gap)}</b></div>" if gap
                     else "<div class='lp-slip-r'><span>Payroll</span><b>Covered</b></div>"))
     scene = (
         "<div class='lp-scene'>"
@@ -934,16 +925,16 @@ def welcome(frame: pd.DataFrame, fc_) -> None:
         h2 = "It spots the tight month before it arrives."
         p = (f"CashSight forecasts every month with a bad-case range and checks it against what payroll costs. "
              f"For Blue Bean, {worst:%B %Y} is the month to watch: in a bad month the bank balance falls to "
-             f"{money(low)}, short of one {money(pay)} payroll. The fix: {plan['rec'].split(': ', 1)[-1]}")
+             f"{money(low)}, short of one {money(pay)} payroll. Ask CashSight can talk through the options.")
     else:
         h2 = "It checks every month ahead against payroll."
-        p = plan["rec"]
+        p = plan["summary"]
     stats = (f"<div class='lp-stat' style='--c:#B2362B'><div class='lp-stat-v'>{money(low)}</div>"
              f"<div class='lp-stat-l'>Bad-case balance, {worst:%b %Y}</div></div>"
              f"<div class='lp-stat' style='--c:#5E6B63'><div class='lp-stat-v'>{money(pay)}</div>"
              "<div class='lp-stat-l'>One month of payroll</div></div>"
              f"<div class='lp-stat'><div class='lp-stat-v'>{money(gap) if gap else 'Covered'}</div>"
-             f"<div class='lp-stat-l'>{'Buffer to build by ' + month_before if gap else 'Headroom at the low point'}"
+             f"<div class='lp-stat-l'>{'Short of one payroll in a bad month' if gap else 'Headroom at the low point'}"
              "</div></div>")
     st.markdown("<div class='lp-thread'></div>", unsafe_allow_html=True)
     with st.container(border=True, key="lp_detail"):
@@ -1187,7 +1178,7 @@ def findings(frame: pd.DataFrame, h: pd.DataFrame, tab: pd.DataFrame) -> list[tu
                 f"Tightest month: {plan['worst']:%b %Y}",
                 (f"Bad-case balance {money(plan['low'])} vs {money(plan['payroll'])} for one month of payroll. "
                  if plan["payroll"] else "")
-                + (plan["rec"].split(":")[0] + "." if plan["gap"] else "Covered, even in a bad month."),
+                + (f"{money(plan['gap'])} short in a bad month." if plan["gap"] else "Covered, even in a bad month."),
                 "warn" if plan["gap"] else "good"))
     last_m = f"{h.index[-1]:%Y-%m}"
     prior = sorted(m for m in frame["month"].unique() if m < last_m)[-12:]
@@ -1255,8 +1246,7 @@ if page == "dash":
             f"<div class='al'><div class='al-dot' style='background:{sev_c[a.severity]}'></div><div class='al-main'>"
             f"<div class='al-top'><span class='al-title'>{_html.escape(a.title)}</span>"
             f"<span class='al-imp'>{money(a.impact)}{' / yr' if a.kind in per_year else ''}</span></div>"
-            f"<div class='al-detail'>{_html.escape(a.detail)}</div>"
-            f"<div class='al-act'>{_html.escape(a.action)}</div></div></div>" for a in al) or \
+            f"<div class='al-detail'>{_html.escape(a.detail)}</div></div></div>" for a in al) or \
             "<div class='body-muted'>Nothing needs attention right now.</div>"
         st.markdown(f"<div class='sts'><div class='found-k'>Alerts · {len(al)} to review</div>{items}</div>",
                     unsafe_allow_html=True)
@@ -1291,21 +1281,10 @@ if page == "dash":
                         f"{bm_period} · sales {short_money(rev12)}</span></div>", unsafe_allow_html=True)
             st.markdown(html_table(["", "Blue Bean" if mode != "own" else "Yours", "Typical café", "",
                                     "Status", "Gap to typical"], bm_rows), unsafe_allow_html=True)
-            focus = [r for r in RC.recommendations(df) if r.priority != "ok"]
-            if focus:
-                steps_html = "".join(
-                    f"<div class='al'><div class='al-dot' style='background:{RC_STYLE[r.priority][0]}'></div>"
-                    f"<div class='al-main'><div class='al-top'><span class='al-title'>{_html.escape(r.label)} · "
-                    f"{_html.escape(r.headline)}</span>"
-                    + (f"<span class='al-imp'>{money(r.impact)} / yr</span>" if r.impact >= 1 else "")
-                    + "</div>" + "".join(f"<div class='al-act'>{_html.escape(a)}</div>" for a in r.actions[:2])
-                    + "</div></div>" for r in focus)
-                st.markdown(f"<div class='rc-sub' style='margin-top:18px'>Recommended next steps</div>{steps_html}",
-                            unsafe_allow_html=True)
             st.markdown("<div class='meta-line'>Typical ranges are rules of thumb for independent cafés from industry "
                         "sources (7shifts, Hospitality Growth Advisors, Bzz café benchmarks, FreshCup, ENERGY STAR). "
                         "Gap to typical = cost above the top of the range, per year at current sales. Full cost "
-                        "playbooks with sources are in Ask CashSight.</div>", unsafe_allow_html=True)
+                        "playbooks and recommendations are in Ask CashSight.</div>", unsafe_allow_html=True)
         st.write("")
 
     last12 = hist.tail(12)
@@ -1449,9 +1428,6 @@ if page == "fc":
         sub += (f" · backtested on {bt['start']} – {bt['end']}: average error {bt['inflow_mape']}% on money in, "
                 f"{bt['outflow_mape']}% on money out")
     page_head("Six-month cash forecast", sub)
-    _plan = cash_plan(df, table)
-    st.markdown(f"<div class='reco {'warn' if _plan['gap'] else 'ok'}'><span class='reco-k'>Recommendation</span>"
-                f"{_html.escape(_plan['rec'])}</div>", unsafe_allow_html=True)
 
     worst = table["balance_low"].idxmin()
     payroll = -df[df["category"].isin(["Payroll", "Payroll Taxes"])].groupby("month")["amount"].sum().tail(6).mean()
