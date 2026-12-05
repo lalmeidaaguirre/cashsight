@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from . import knowledge
+from . import recommend
 from .data import CATEGORIES, INCOME_CATEGORIES
 from .forecast import Forecast
 from .planning import monthly_payroll as monthly_payroll_cost
@@ -202,6 +203,19 @@ class ToolBox:
                           for m, r in rec.iterrows()],
         }
 
+    def get_cost_recommendations(self, area: str | None = None) -> dict:
+        recs = recommend.recommendations(self.df)
+        if area:
+            recs = [r for r in recs if r.area.lower() == area.lower()]
+            if not recs:
+                raise ValueError(f"No data for '{area}'. Choose from: {', '.join(recommend.AREA_CATEGORIES)}")
+        return {
+            "window": "last 12 months of the books; prior_pct = the 12 months before",
+            "priority_key": "act = above the typical café range; watch = within range but rising; ok = no action needed",
+            "areas": [r.as_dict() for r in recs],
+            "note": "Actions come from the playbook named in each area; cite its source.",
+        }
+
     def search_knowledge_base(self, query: str) -> dict:
         hits = knowledge.search(query, k=3)
         return {"results": hits or [], "note": "Cite the source of any note you use."}
@@ -273,8 +287,15 @@ TOOL_SCHEMAS: list[dict] = [
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "get_cost_recommendations",
+        "description": "Cost areas (labour, cost of goods, rent, utilities) as a share of sales compared with typical café ranges, with the business's own evidence (trend vs the prior year, yearly gap above the range, suppliers whose average payment is rising) and the recommended actions from the matching cost playbook. Use it for questions about which costs are high, how to cut costs or improve margins, or what to do about a specific cost.",
+        "input_schema": {"type": "object", "properties": {
+            "area": {"type": "string", "enum": ["Labour", "Cost of goods", "Rent", "Utilities"]}},
+            "additionalProperties": False},
+    },
+    {
         "name": "search_knowledge_base",
-        "description": "Search the curated knowledge base of small-business finance rules (IRS estimated tax and payroll tax deposit dates, Texas sales tax, SBA guidance on equipment purchases and bookkeeping, cash reserve practice). Use it whenever an answer depends on a rule, deadline, or guideline.",
+        "description": "Search the curated knowledge base of small-business finance rules (IRS estimated tax and payroll tax deposit dates, Texas sales tax, SBA guidance on equipment purchases and bookkeeping, cash reserve practice) and the cost playbooks (suppliers, spoilage and shelf life, staff scheduling, leases, energy). Use it whenever an answer depends on a rule, deadline, or guideline.",
         "input_schema": {"type": "object", "properties": {
             "query": {"type": "string"}}, "required": ["query"], "additionalProperties": False},
     },
