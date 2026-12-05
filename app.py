@@ -610,9 +610,19 @@ def load_and_label(file_bytes: bytes | None, opening_balance: float, _key_presen
         raise ValueError("That file is empty. Export the statement again from your bank and upload it.")
     if file_bytes and len(file_bytes) > MAX_FILE_MB * 1024 * 1024:
         raise ValueError(f"That file is larger than {MAX_FILE_MB} MB. Export a shorter date range and try again.")
+    client = llm.get_client(api_key())
+
+    def column_mapper(columns: list[dict]) -> dict:
+        # used only when header names and column contents can't settle the columns; Claude sees the header text
+        # and each column's kind (dates / numbers / text), never the transaction values
+        if client is None or not ai_budget_left():
+            return {}
+        count_ai_call()
+        return llm.map_columns(client, columns)
+
     if append and file_bytes:
         base = D.load_csv(D.DEMO_PATH)
-        new = D.load_csv(io.BytesIO(file_bytes))
+        new = D.load_csv(io.BytesIO(file_bytes), column_mapper)
         report = dict(new.attrs.get("import_report", {}))
         overlap = new["date"] <= base["date"].max()
         report["already_in_history"] = int(overlap.sum())
@@ -632,14 +642,13 @@ def load_and_label(file_bytes: bytes | None, opening_balance: float, _key_presen
         report["cs_closing"] = round(float(new["balance"].iloc[-1]), 2)
         raw = pd.concat([base, new], ignore_index=True)
     else:
-        raw = D.load_csv(io.BytesIO(file_bytes) if file_bytes is not None else D.DEMO_PATH)
+        raw = D.load_csv(io.BytesIO(file_bytes), column_mapper) if file_bytes is not None else D.load_csv(D.DEMO_PATH)
         if file_bytes:
             report = dict(raw.attrs.get("import_report", {}))
             report["added"] = report.get("kept", len(raw))
     df = D.apply_rules(raw)
     keys = D.uncategorized_keys(df)
     labelled = 0
-    client = llm.get_client(api_key())
     if keys and client and ai_budget_left():
         count_ai_call()
         keys = keys[:300]  # bounds the cost of one upload; anything beyond stays Other Income / Other Expense
@@ -1062,6 +1071,19 @@ if import_report:
              + ((f" · {dr[0]:%b %d}" + (f", {dr[0]:%Y}" if dr[0].year != dr[1].year else "")
                   + f" – {dr[1]:%b %d, %Y}") if dr else "")]
     fixes = []
+    roles = {"date": "Date", "description": "Description", "amount": "Amount", "debit": "Money out",
+             "credit": "Money in", "balance": "Balance", "sign": "Debit/credit type"}
+    used = r.get("columns_used") or {}
+    if used:
+        fixes.append("Read " + ", ".join(f"{roles[k]} from \u201c{_html.escape(str(v))}\u201d"
+                                         for k, v in sorted(used.items(), key=lambda kv: list(roles).index(kv[0]))))
+    if r.get("detected_by") == "ai":
+        fixes.append("Columns matched by Claude from the header names (no transaction values were sent)")
+    sheets = r.get("sheets") or []
+    if r.get("sheets_in_file", 0) > 1 and sheets:
+        fixes.append(f"Used {len(sheets)} of {r['sheets_in_file']} sheets: "
+                     + ", ".join(f"\u201c{_html.escape(x)}\u201d" for x in sheets[:6])
+                     + (f" and {len(sheets) - 6} more" if len(sheets) > 6 else ""))
     if r.get("header_row", 1) > 1:
         fixes.append(f"Skipped {r['header_row'] - 1} title row(s) above the header")
     if r.get("skipped_no_date"):
@@ -2004,8 +2026,9 @@ if page == "data":
                     "Upload", type=FILE_TYPES, key=f"up_{slot}", on_change=_store_upload, args=(slot,),
                     label_visibility="collapsed",
                     help="Any bank's CSV or Excel export with a date, a description and either an amount column or "
-                         "debit/credit columns. Title rows, mixed date formats, currency symbols, pending items, "
-                         "totals and duplicates are handled automatically.")
+                         "money in / money out columns. CashSight finds the right sheet, the header row and the "
+                         "columns on its own, whatever they are called. Title rows, mixed date formats, currency "
+                         "symbols, pending items, totals and duplicates are handled automatically.")
                 st.markdown(f"<div class='side-hint' style='margin-top:4px'>CSV or Excel, up to {MAX_FILE_MB} MB · "
                             "stays in memory for this session only</div>", unsafe_allow_html=True)
             if slot == "own":

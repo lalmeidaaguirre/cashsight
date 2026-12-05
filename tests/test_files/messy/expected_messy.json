@@ -1,0 +1,98 @@
+{
+ "messy_01_chase_style_newest_first.csv": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "Chase layout: Details column holds DEBIT/CREDIT, real text is in Description; newest first"
+ },
+ "messy_02_title_block_debit_credit.xlsx": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "4 title rows, Withdrawals (-) / Deposits (+) columns, Ref # numbers, a TOTALS row and a footer"
+ },
+ "messy_03_one_tab_per_month.xlsx": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "Summary tab first, then one tab per month with the same columns; text dates like 'Jul 01, 2026'; '$' amounts"
+ },
+ "messy_04_european_semicolon_spanish.csv": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "';' separated, dd/mm/yyyy dates, 1.234,56 amounts, Spanish headers Fecha/Concepto/Importe/Saldo"
+ },
+ "messy_05_no_header_row.csv": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "No header row: date, amount, '*', blank, description"
+ },
+ "messy_06_unsigned_amounts_dr_cr.xlsx": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "Read-me sheet first, header on row 3, yyyymmdd number dates, unsigned amounts with a DR/CR column, one pending row (excluded)"
+ },
+ "messy_07_plain_english_headers.xlsx": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "Headers When / What / Money Out / Money In / Balance after; 'USD 1,234.00' text amounts"
+ },
+ "messy_08_unknown_headers_needs_ai.xlsx": {
+  "rows": 277,
+  "net": 5530.36,
+  "closing_balance": 14045.83,
+  "monthly_net": {
+   "2026-11": 3318.4,
+   "2026-12": 2034.72,
+   "2027-01": 1369.24,
+   "2027-02": -1192.0
+  },
+  "tests": "Dutch headers Boekdatum / Omschrijving / Af (out) / Bij (in), no balance: matched by Claude from headers only; without AI the app names the missing column"
+ }
+}
