@@ -27,6 +27,9 @@ from cashsight.tools import ToolBox
 st.set_page_config(page_title="CashSight", page_icon="💵", layout="wide")
 
 MAX_QUESTIONS_PER_SESSION = 25  # protects the API key on a public link
+MAX_AI_CALLS_PER_HOUR = 120      # across all visitors: caps spend if the public link is abused
+MAX_QUESTION_CHARS = 600
+MAX_FILE_MB = 10
 SUGGESTED = [
     "Can we afford a $3,000 espresso machine in March?",
     "Will we be able to cover payroll in January?",
@@ -488,6 +491,10 @@ def load_and_label(file_bytes: bytes | None, opening_balance: float, _key_presen
     import io
 
     report = None
+    if file_bytes is not None and len(file_bytes) == 0:
+        raise ValueError("That file is empty. Export the statement again from your bank and upload it.")
+    if file_bytes and len(file_bytes) > MAX_FILE_MB * 1024 * 1024:
+        raise ValueError(f"That file is larger than {MAX_FILE_MB} MB. Export a shorter date range and try again.")
     if append and file_bytes:
         base = D.load_csv(D.DEMO_PATH)
         new = D.load_csv(io.BytesIO(file_bytes))
@@ -495,17 +502,22 @@ def load_and_label(file_bytes: bytes | None, opening_balance: float, _key_presen
         overlap = new["date"] <= base["date"].max()
         report["already_in_history"] = int(overlap.sum())
         new = new[~overlap].copy()
+        if report.get("bank_opening") is not None and "balance" in new.columns and len(new) \
+                and pd.notna(new["balance"].iloc[0]):
+            # reconcile from where the new rows start, not from the first (already known) row of the file
+            report["bank_opening"] = round(float(new["balance"].iloc[0] - new["amount"].iloc[0]), 2)
         if new.empty:
             raise ValueError("Every transaction in that file is already in the history (nothing newer than "
                              f"{base['date'].max():%b %d, %Y}).")
         # continue the running balance from where the history ends
         new["balance"] = (float(base["balance"].iloc[-1]) + new["amount"].cumsum()).round(2)
         report["added"] = len(new)
+        report["date_range"] = (new["date"].min(), new["date"].max())
         report["cs_opening"] = round(float(base["balance"].iloc[-1]), 2)
         report["cs_closing"] = round(float(new["balance"].iloc[-1]), 2)
         raw = pd.concat([base, new], ignore_index=True)
     else:
-        raw = D.load_csv(io.BytesIO(file_bytes) if file_bytes else D.DEMO_PATH)
+        raw = D.load_csv(io.BytesIO(file_bytes) if file_bytes is not None else D.DEMO_PATH)
         if file_bytes:
             report = dict(raw.attrs.get("import_report", {}))
             report["added"] = report.get("kept", len(raw))
@@ -513,7 +525,9 @@ def load_and_label(file_bytes: bytes | None, opening_balance: float, _key_presen
     keys = D.uncategorized_keys(df)
     labelled = 0
     client = llm.get_client(api_key())
-    if keys and client:
+    if keys and client and ai_budget_left():
+        count_ai_call()
+        keys = keys[:300]  # bounds the cost of one upload; anything beyond stays Other Income / Other Expense
         sign = {}
         key_series = df["description"].map(D.description_key)
         for k in keys:
@@ -556,6 +570,7 @@ import html as _html
 st.session_state.setdefault("files", {})
 st.session_state.setdefault("opening_val", 0.0)
 st.session_state.setdefault("workspaces", {})
+st.session_state.setdefault("ai_used", 0)  # AI calls this browser session, across every dataset
 MODES = {"history": "Sample history", "append": "History + new month", "own": "Own bank export"}
 MODE_CAPTIONS = ["Blue Bean Café · Nov 2023 – Oct 2026", "Append a new month to the history",
                  "Analyse a complete export"]
@@ -566,6 +581,34 @@ def _store_upload(slot: str) -> None:
     f = st.session_state.get(f"up_{slot}")
     if f is not None:
         st.session_state.files[slot] = {"name": f.name, "bytes": f.getvalue()}
+
+
+def load_error_text(exc: Exception) -> str:
+    """A plain message for any file that can't be read (never a raw technical error)."""
+    msg = str(exc)
+    if isinstance(exc, ValueError) and msg and not any(t in msg for t in ("Error tokenizing", "C error", "codec",
+                                                                          "No columns to parse", "positional")):
+        return msg
+    return ("CashSight couldn't read that file. Upload the CSV or Excel export from your bank's website, "
+            "with a date, a description and an amount (or debit and credit) column.")
+
+
+@st.cache_resource
+def _ai_usage() -> dict:
+    return {"hour": None, "calls": 0}
+
+
+def ai_budget_left() -> bool:
+    """Shared hourly cap on AI calls across every visitor of the public link."""
+    import time
+    u, hour = _ai_usage(), int(time.time() // 3600)
+    if u["hour"] != hour:
+        u["hour"], u["calls"] = hour, 0
+    return u["calls"] < MAX_AI_CALLS_PER_HOUR
+
+
+def count_ai_call() -> None:
+    _ai_usage()["calls"] += 1
 
 
 @st.cache_data(show_spinner=False)
@@ -757,7 +800,7 @@ def welcome(frame: pd.DataFrame, fc_) -> None:
         st.plotly_chart(warning_chart(fc_.history, tab, plan), use_container_width=True, config=CHART_CFG)
         st.markdown(f"<div class='lp-detail-copy'><div class='lp-p'>{_html.escape(p)}</div>"
                     f"<div class='lp-stats'>{stats}</div></div>", unsafe_allow_html=True)
-    st.markdown("<div class='lp-next'>See it on three years of a real-format café's books</div>",
+    st.markdown("<div class='lp-next'>Explore three years of a sample café's books</div>",
                 unsafe_allow_html=True)
     _, mid, _ = st.columns([1, 1, 1])
     mid.button("Try the demo", type="primary", on_click=enter_demo, use_container_width=True, key="demo_bottom")
@@ -796,7 +839,7 @@ with st.sidebar:
                 help="Any bank's CSV or Excel export with a date, a description and either an amount column or "
                      "debit/credit columns. Title rows, mixed date formats, currency symbols, pending items, "
                      "totals and duplicates are handled automatically.")
-            st.markdown("<div class='side-hint'>CSV or Excel · stays in memory for this session only</div>",
+            st.markdown(f"<div class='side-hint'>CSV or Excel, up to {MAX_FILE_MB} MB · stays in memory for this session only</div>",
                         unsafe_allow_html=True)
         if slot == "own":
             st.session_state.opening_val = st.number_input(
@@ -829,8 +872,8 @@ with st.spinner("Preparing your books..."):
             upd_df, upd_llm, upd_report = load_and_label(append_file["bytes"], 0.0, has_key, True)
             upd_fc = get_forecast(("append", hash(append_file["bytes"])), upd_df)
             upd = (upd_df, upd_llm, upd_report, upd_fc)
-        except ValueError as exc:
-            upd_err = str(exc)
+        except Exception as exc:  # any unreadable file gets a plain message, never a traceback
+            upd_err = load_error_text(exc)
 
     import_report = None
     if mode == "history":
@@ -856,8 +899,8 @@ with st.spinner("Preparing your books..."):
         try:
             df, n_llm, import_report = load_and_label(own["bytes"], float(st.session_state.opening_val), has_key, False)
             fc = get_forecast(("own", hash(own["bytes"]), float(st.session_state.opening_val)), df)
-        except ValueError as exc:
-            empty_state("That file couldn't be used", _html.escape(str(exc)))
+        except Exception as exc:  # any unreadable file gets a plain message, never a traceback
+            empty_state("That file couldn't be used", _html.escape(load_error_text(exc)))
             st.stop()
 
 tb = ToolBox(df, fc)
@@ -870,7 +913,8 @@ if import_report and report_ph is not None:
     r = import_report
     dr = r.get("date_range")
     lines = [f"<b style='color:#14231C'>{r.get('added', 0):,}</b> transactions imported"
-             + (f" · {dr[0]:%b %d} – {dr[1]:%b %d, %Y}" if dr else "")]
+             + ((f" · {dr[0]:%b %d}" + (f", {dr[0]:%Y}" if dr[0].year != dr[1].year else "")
+                  + f" – {dr[1]:%b %d, %Y}") if dr else "")]
     fixes = []
     if r.get("header_row", 1) > 1:
         fixes.append(f"Skipped {r['header_row'] - 1} title row(s) above the header")
@@ -1631,6 +1675,8 @@ with tab_cmp:
 OFFLINE_NOTE = ("<div class='offline'><span class='dot' style='background:#8D9991'></span>The AI analyst is offline. "
                 "Set an Anthropic API key to enable questions and briefings.</div>")
 
+AVATARS = {"user": ":material/person:", "assistant": ":material/insights:"}
+
 with tab_chat:
     page_head("Ask CashSight",
               "Answers are computed from your books and forecast, with official IRS, Texas Comptroller and SBA "
@@ -1666,7 +1712,7 @@ with tab_chat:
         st.write("")
 
     for turn in ws["chat_log"]:
-        with st.chat_message(turn["role"]):
+        with st.chat_message(turn["role"], avatar=AVATARS[turn["role"]]):
             st.markdown(turn["text"])
             if turn.get("tools"):
                 with st.expander(f"Calculations used · {len(turn['tools'])}"):
@@ -1682,23 +1728,37 @@ with tab_chat:
     for i, q in enumerate(SUGGESTED):
         if cols[i % 3].button(q, key=f"sugg{i}", use_container_width=True, disabled=not has_key):
             clicked = q
-    typed = st.chat_input("Ask about cash flow, spending, the forecast or a decision", disabled=not has_key)
+    typed = st.chat_input("Ask about cash flow, spending, the forecast or a decision", disabled=not has_key,
+                          max_chars=MAX_QUESTION_CHARS)
     question = typed or clicked or reco_clicked
 
     if question:
-        if ws["questions"] >= MAX_QUESTIONS_PER_SESSION:
-            st.markdown("<div class='offline'>Question limit for this session reached.</div>", unsafe_allow_html=True)
+        question = question.strip()[:MAX_QUESTION_CHARS]
+        if st.session_state.ai_used >= MAX_QUESTIONS_PER_SESSION:
+            st.markdown("<div class='offline'>This session has reached its limit of AI questions. The dashboard, "
+                        "forecast and scenarios remain available.</div>", unsafe_allow_html=True)
+        elif not ai_budget_left():
+            st.markdown("<div class='offline'>The AI analyst is busy right now. Try again in a few minutes; the "
+                        "dashboard, forecast and scenarios remain available.</div>", unsafe_allow_html=True)
         else:
-            ws["questions"] += 1
+            st.session_state.ai_used += 1
+            count_ai_call()
             ws["chat_log"].append({"role": "user", "text": question})
+            n_before = len(ws["api_messages"])
             ws["api_messages"].append({"role": "user", "content": question})
-            with st.spinner("Analysing the books..."):
-                try:
-                    result = llm.chat(llm.get_client(api_key()), tb, ws["api_messages"])
-                    ws["chat_log"].append({"role": "assistant", "text": result.text, "tools": result.tool_calls})
-                except Exception as exc:
-                    ws["api_messages"].pop()  # drop the unanswered question
-                    ws["chat_log"].append({"role": "assistant", "text": llm.friendly_error(exc)})
+            # show the question at once, with the analyst working underneath it
+            with st.chat_message("user", avatar=AVATARS["user"]):
+                st.markdown(question)
+            with st.chat_message("assistant", avatar=AVATARS["assistant"]):
+                with st.spinner("Analysing the books..."):
+                    try:
+                        result = llm.chat(llm.get_client(api_key()), tb, ws["api_messages"])
+                        ws["chat_log"].append({"role": "assistant", "text": result.text,
+                                               "tools": result.tool_calls})
+                    except Exception as exc:
+                        # drop the unanswered turn so the conversation history stays valid
+                        del ws["api_messages"][n_before:]
+                        ws["chat_log"].append({"role": "assistant", "text": llm.friendly_error(exc)})
             st.rerun()
 
     if ws["chat_log"] and st.button("Clear conversation"):
@@ -1714,11 +1774,17 @@ with tab_brief:
     if not has_key:
         st.markdown(OFFLINE_NOTE, unsafe_allow_html=True)
     if st.button("Generate briefing", type="primary", disabled=not has_key):
-        with st.spinner("Preparing the briefing..."):
-            try:
-                ws["briefing"] = llm.briefing(llm.get_client(api_key()), tb)
-            except Exception as exc:
-                st.error(llm.friendly_error(exc))
+        if st.session_state.ai_used >= MAX_QUESTIONS_PER_SESSION or not ai_budget_left():
+            st.markdown("<div class='offline'>The AI analyst is busy right now. Try again in a few minutes.</div>",
+                        unsafe_allow_html=True)
+        else:
+            st.session_state.ai_used += 1
+            count_ai_call()
+            with st.spinner("Preparing the briefing..."):
+                try:
+                    ws["briefing"] = llm.briefing(llm.get_client(api_key()), tb)
+                except Exception as exc:
+                    st.error(llm.friendly_error(exc))
     if ws.get("briefing"):
         text, used = ws["briefing"]
         with st.container(border=True):

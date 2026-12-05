@@ -7,7 +7,11 @@ textColor = "#14231C"
 font = "sans serif"
 
 [server]
-maxUploadSize = 20
+maxUploadSize = 10
+
+[client]
+showErrorDetails = "none"
+toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false

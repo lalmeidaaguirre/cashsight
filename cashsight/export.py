@@ -13,7 +13,9 @@ MONEY = '$#,##0;[Color10]-$#,##0'  # negatives in red
 
 def build_excel(df: pd.DataFrame, hist: pd.DataFrame, table: pd.DataFrame, method: str = "", title: str = "CashSight") -> bytes:
     buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="xlsxwriter", datetime_format="mmm d, yyyy", date_format="mmm d, yyyy") as xw:
+    with pd.ExcelWriter(buf, engine="xlsxwriter", datetime_format="mmm d, yyyy", date_format="mmm d, yyyy",
+                        # bank descriptions are untrusted text: never let "=..." become a live formula or link
+                        engine_kwargs={"options": {"strings_to_formulas": False, "strings_to_urls": False}}) as xw:
         wb = xw.book
         wb.set_properties({"title": f"{title} cash-flow report", "author": "CashSight"})
         dash = wb.add_worksheet("Dashboard")  # created first so it is the first tab

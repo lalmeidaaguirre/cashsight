@@ -71,7 +71,8 @@ class Forecast:
 def forecast_cashflow(df: pd.DataFrame, months: int = 6, holdout: int = 6) -> Forecast:
     hist = monthly_totals(df)
     if len(hist) < 3:
-        raise ValueError("Need at least 3 full months of transactions to forecast.")
+        raise ValueError("That file covers fewer than 3 full months. Upload an export with at least three full "
+                         "months of transactions so the forecast has enough history.")
 
     method = ("Holt-Winters (damped trend + 12-month seasonality)" if len(hist) >= 24
               else "Holt-Winters (damped trend, not enough history for seasonality)")
