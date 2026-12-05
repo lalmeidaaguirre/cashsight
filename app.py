@@ -455,6 +455,56 @@ table.dtable th { background: transparent !important; color: #6F7C74 !important;
 @keyframes lp-draw { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @keyframes lp-rise { from { opacity: 0.25; transform: translateY(40px); } to { opacity: 1; transform: none; } }
 @keyframes lp-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---- tablet and phone: narrow screens, plus touch tablets in landscape (mouse desktops are unchanged) ---- */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) and (max-width: 1400px) {
+  .block-container { padding-left: 1.4rem; padding-right: 1.4rem; }
+  /* columns wrap onto a new row instead of squeezing below a readable width */
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { min-width: min(100%, 230px) !important; }
+  /* tabs: one swipeable row instead of a stretched multi-line pill */
+  [role="tablist"] { flex-wrap: nowrap !important; overflow-x: auto; overflow-y: hidden; width: auto; max-width: 100%;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  [role="tablist"]::-webkit-scrollbar { display: none; }
+  [role="tab"] { flex: none !important; padding: 8px 14px !important; }
+  [role="tab"] p { white-space: nowrap; }
+  [data-testid="stMetricValue"] > div { font-size: clamp(1.35rem, 3.2vw, 2rem) !important; }
+  .hero-value { font-size: 2.8rem; }
+  .fva-right { min-width: 0; max-width: none; flex-basis: 100%; }
+  .lp-slip { animation: none !important; }
+}
+@media (max-width: 640px) {
+  .block-container { padding: 1.2rem 1rem 3rem; }
+  .topbar { flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
+  .pill { max-width: 100%; }
+  .biz, .page-title { font-size: 1.35rem; }
+  [role="tab"] { padding: 7px 12px !important; }
+  [data-testid="stMetric"] { padding: 14px 16px; }
+  [data-testid="stMetricValue"] > div { font-size: 1.6rem !important; }
+  .hero-value, .sts-val { font-size: 2.3rem; }
+  .fva { padding: 18px; gap: 18px; }
+  .fva-nums { gap: 22px; }
+  .fva-v { font-size: 1.6rem; }
+  .found, .sts { padding: 16px; }
+  .found-grid, .rc-ok, .steps { grid-template-columns: 1fr; }
+  .reco { flex-direction: column; gap: 4px; padding: 12px 14px; }
+  .empty { margin: 24px auto; padding: 28px 20px; }
+  [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] { padding: 14px 14px !important; }
+  table.dtable { font-size: 0.82rem; }
+  table.dtable th, table.dtable td { padding-left: 6px; padding-right: 6px; }
+  .wl-top { margin-bottom: 18px; }
+  .lp-sub { font-size: 1rem; margin: 16px 0 22px; }
+  .lp-scene { height: 300px; border-radius: 20px; }
+  .lp-screen { left: 6%; right: 3%; bottom: 26%; padding: 6px; border-radius: 12px; }
+  .lp-slip { width: 196px; padding: 11px 12px 13px; font-size: 0.64rem; bottom: 5%; left: 3%; }
+  .lp-slip-r span, .lp-slip-r b { white-space: nowrap; }
+  .lp-slip-k { font-size: 0.6rem; margin-bottom: 6px; }
+  .lp-slip-r { padding: 2px 0; }
+  .lp-detail { padding: 18px; }
+  .lp-stats { grid-template-columns: 1fr; gap: 10px; }
+  .lp-thread { height: 44px; }
+  [data-testid="stChatMessage"] { padding: 0.6rem 0.4rem; }
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -696,6 +746,7 @@ def auth_users() -> dict[str, str]:
 
 def enter_demo() -> None:
     st.session_state.auth = {"mode": "demo", "name": "Demo"}
+    st.session_state.logged_out = False
 
 
 @st.dialog("Log in to CashSight")
@@ -714,6 +765,7 @@ def login_dialog() -> None:
         expected = users.get(user.strip())
         if expected is not None and hmac.compare_digest(pw.encode(), expected.encode()):
             st.session_state.auth = {"mode": "user", "name": user.strip()}
+            st.session_state.logged_out = False
             st.rerun()
         st.error("That username and password don't match.")
 
@@ -806,7 +858,10 @@ def welcome(frame: pd.DataFrame, fc_) -> None:
     mid.button("Try the demo", type="primary", on_click=enter_demo, use_container_width=True, key="demo_bottom")
 
 
-if st.query_params.get("demo") == "1" and not st.session_state.get("auth"):
+# ?demo=1 opens the demo directly, but only until the visitor logs out: otherwise the link would
+# sign them straight back in and Log out would appear to do nothing.
+if (st.query_params.get("demo") == "1" and not st.session_state.get("auth")
+        and not st.session_state.get("logged_out")):
     enter_demo()
 if not st.session_state.get("auth"):
     _wdf, _, _ = load_and_label(None, 0.0, has_key, False)
@@ -858,6 +913,8 @@ with st.sidebar:
     if st.button("Log out", key="logout", use_container_width=True):
         for k in ("auth", "files", "workspaces"):
             st.session_state.pop(k, None)
+        st.session_state.logged_out = True
+        st.query_params.clear()  # drop ?demo=1 so the welcome page stays up
         st.rerun()
 
 # --------------------------------------------------------------------------- load datasets
