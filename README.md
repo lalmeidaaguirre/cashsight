@@ -16,6 +16,7 @@ tool calls it used.
 | --- | --- |
 | `app.py` | Streamlit app: Dashboard, Forecast, Ask CashSight (chat), Monthly briefing, How it works |
 | `cashsight/data.py` | Loads bank CSVs (signed amount or debit/credit columns), rule-based labelling, merges AI labels |
+| `cashsight/sheets.py` | Reads any bank spreadsheet: picks the sheet(s), finds the header row and the date / description / amount (or money in / out) / balance columns by header name, then by content, then (optionally) by asking Claude about the header names only |
 | `cashsight/forecast.py` | Holt-Winters forecast of money in and money out, 80% range, 6-month backtest (MAPE) |
 | `cashsight/tools.py` | The 10 analysis tools Claude can call, and their JSON schemas |
 | `cashsight/recommend.py` | Cost recommendations: café benchmarks + the business's own trends + the matching cost playbook |

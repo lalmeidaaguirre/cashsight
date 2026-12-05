@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import sheets as S
+
 DEMO_PATH = Path(__file__).resolve().parent.parent / "data" / "demo_cafe_transactions.csv"
 
 CATEGORIES = [
@@ -81,63 +83,80 @@ RULES: list[tuple[str, str, str]] = [
 ]
 
 
-DATE_NAMES = ("date", "posted date", "transaction date", "posting date", "post date", "trans date", "value date")
-DESC_NAMES = ("description", "memo", "details", "name", "payee", "transaction description", "narrative")
-CREDIT_NAMES = ("credit", "credits", "deposit", "deposits", "money in", "credit amount")
-DEBIT_NAMES = ("debit", "debits", "withdrawal", "withdrawals", "money out", "debit amount")
-BALANCE_NAMES = ("balance", "running balance", "ledger balance", "account balance", "closing balance")
 MAX_ABS_AMOUNT = 1e9  # anything this large in a small-business export is a parsing error, not a transaction
 
 
-def _norm_header(c) -> str:
-    return re.sub(r"\s+", " ", str(c).replace("\n", " ")).strip().strip(":*").strip().lower()
+def _read_any(source, column_mapper=None) -> tuple[pd.DataFrame, int, dict]:
+    """Read a CSV or Excel file and pull out its transaction columns, wherever they are.
 
+    Finds the right sheet (or several sheets with the same layout, e.g. one per month), the header row even
+    when title rows sit above it, and the date / description / amount (or debit and credit) / balance columns
+    from loosely matching header names, then from the column contents, then (only if the app passes one) from
+    ``column_mapper``, which sees header text and column kinds but no values. See ``sheets.py``.
 
-def _read_any(source) -> tuple[pd.DataFrame, int]:
-    """Read a CSV or Excel file whose real header row may sit below title/junk rows.
-
-    Returns the table (header applied) and the 0-based row index where the header was found.
+    Returns a table with standard column names (date, description, amount or debit/credit, balance, sign and
+    any status/notes columns), the 0-based header row, and what was detected.
     """
     data = source.getvalue() if isinstance(source, io.BytesIO) else Path(source).read_bytes()
-    is_excel = data[:2] == b"PK" or data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
-    if is_excel:
-        grid = pd.read_excel(io.BytesIO(data), header=None, dtype=object)
-    else:
-        text = data.decode("utf-8-sig", errors="replace")
-        lines = text.splitlines()
-        # find the header line first, so ragged title lines above it don't break the parser
-        hdr = 0
-        for i, line in enumerate(lines[:30]):
-            cells = [_norm_header(c) for c in line.split(",")]
-            if any(c in DATE_NAMES for c in cells) and any(c in DESC_NAMES for c in cells):
-                hdr = i
-                break
-        body = pd.read_csv(io.StringIO("\n".join(lines[hdr:])), dtype=str, skip_blank_lines=True)
-        body.columns = [_norm_header(c) for c in body.columns]
-        return body, hdr
-
-    hdr = None
-    for i in range(min(30, len(grid))):
-        cells = [_norm_header(c) for c in grid.iloc[i].tolist()]
-        if any(c in DATE_NAMES for c in cells) and any(c in DESC_NAMES for c in cells):
-            hdr = i
-            break
-    if hdr is None:
-        hdr = 0
-    body = grid.iloc[hdr + 1:].copy()
-    body.columns = [_norm_header(c) for c in grid.iloc[hdr].tolist()]
-    body = body.loc[:, [c and c != "nan" for c in body.columns]]
-    return body.reset_index(drop=True), hdr
+    found = []
+    for name, grid in S.read_grids(data):
+        grid = grid.reset_index(drop=True)
+        grid.columns = range(grid.shape[1])
+        if grid.empty:
+            continue
+        det = S.detect_columns(grid, _to_number, column_mapper, sheet=name)
+        if det is None:
+            continue
+        rows = 0
+        if S._complete(det):
+            col = grid.iloc[det.header_row + 1:, det.columns["date"]]
+            rows = int(sum(S._is_date(v) or (isinstance(v, (int, float)) and 20000 < v < 80000) for v in col))
+        found.append((det, grid, rows))
+    usable = [f for f in found if f[2] > 0]
+    if not usable:
+        best = max(found, key=lambda f: len(f[0].columns), default=(None,))[0]
+        raise S.SpreadsheetError(S.describe_missing(best))
+    # sheets that share one layout (one tab per month) are read together; otherwise the biggest table wins
+    layouts: dict[tuple, list] = {}
+    for f in usable:
+        layouts.setdefault((tuple(f[0].headers), tuple(sorted(f[0].columns.items()))), []).append(f)
+    group = max(layouts.values(), key=lambda g: sum(f[2] for f in g))
+    if len(group) == 1:
+        group = [max(usable, key=lambda f: f[2])]
+    parts = []
+    for det, grid, _ in group:
+        body = grid.iloc[det.header_row + 1:]
+        part = pd.DataFrame({role: body[i] for role, i in det.columns.items()})
+        for i, h in enumerate(det.headers):
+            if h in ("status", "notes", "note", "type", "state", "transaction status") and i not in det.columns.values():
+                part["x_" + h] = body[i]
+        parts.append(part)
+    raw = pd.concat(parts, ignore_index=True)
+    first = group[0][0]
+    info = {
+        "sheets": [d.sheet for d, _, _ in group if d.sheet],
+        "sheets_in_file": len(found) if any(d.sheet for d, _, _ in found) else 0,
+        "columns_used": {r: (first.original[i] or f"column {i + 1}") for r, i in first.columns.items()},
+        "detected_by": first.how,
+    }
+    return raw, max(first.header_row, 0), info
 
 
 def _to_dates(series: pd.Series) -> pd.Series:
     """Parse a column that may mix real dates, ISO text, US text, 'Nov 5, 2026', 2-digit years, Excel serials."""
     out = pd.Series(pd.NaT, index=series.index, dtype="datetime64[ns]")
+    # day/month/year files (13/11/2026) are read day-first when the column shows it is
+    parts = [re.match(r"^\s*(\d{1,2})[/.\-](\d{1,2})[/.\-]\d{2,4}\b", v) for v in series if isinstance(v, str)]
+    parts = [(int(m.group(1)), int(m.group(2))) for m in parts if m]
+    dayfirst = any(a > 12 for a, _ in parts) and not any(b > 12 for _, b in parts)
     for idx, v in series.items():
         if v is None or (isinstance(v, float) and pd.isna(v)):
             continue
         if isinstance(v, (pd.Timestamp,)) or hasattr(v, "year"):
             out[idx] = pd.Timestamp(v)
+            continue
+        if S._is_date(v) and str(v).strip().split(".")[0].isdigit():  # 20261105
+            out[idx] = pd.to_datetime(str(int(float(v))), format="%Y%m%d")
             continue
         if isinstance(v, (int, float)) and 20000 < float(v) < 80000:  # Excel serial number
             out[idx] = pd.Timestamp("1899-12-30") + pd.Timedelta(days=float(v))
@@ -146,13 +165,13 @@ def _to_dates(series: pd.Series) -> pd.Series:
         if not s:
             continue
         try:
-            out[idx] = pd.to_datetime(s, format="mixed", dayfirst=False)
+            out[idx] = pd.to_datetime(s, format="mixed", dayfirst=dayfirst)
         except (ValueError, TypeError):
             pass
     return out
 
 
-def load_csv(source: str | Path | io.BytesIO) -> pd.DataFrame:
+def load_csv(source: str | Path | io.BytesIO, column_mapper=None) -> pd.DataFrame:
     """Load a bank export (CSV or Excel) and normalise it to date / description / amount columns.
 
     Accepts common export shapes: a signed ``amount`` column, or separate
@@ -161,42 +180,40 @@ def load_csv(source: str | Path | io.BytesIO) -> pd.DataFrame:
     "(45.00)", "45.00 CR" / "DR", blank and summary rows, and duplicate rows.
     A summary of what was cleaned is stored in ``df.attrs["import_report"]``.
     """
-    raw, header_row = _read_any(source)
+    raw, header_row, detected = _read_any(source, column_mapper)
     raw = raw.dropna(how="all")
-    raw = raw.loc[:, ~pd.Index(raw.columns).duplicated()]
-
-    date_col = next((c for c in raw.columns if c in DATE_NAMES), None)
-    desc_col = next((c for c in raw.columns if c in DESC_NAMES), None)
-    if date_col is None or desc_col is None:
-        raise ValueError("The file needs a date column and a description column.")
 
     n_rows = len(raw)
     df = pd.DataFrame(index=raw.index)
-    df["date"] = _to_dates(raw[date_col])
-    df["description"] = (raw[desc_col].astype(str).str.replace(r"\s+", " ", regex=True).str.strip()
+    df["date"] = _to_dates(raw["date"])
+    df["description"] = (raw["description"].astype(str).str.replace(r"\s+", " ", regex=True).str.strip()
                          .replace({"nan": "", "None": ""}))
 
     if "amount" in raw.columns:
         df["amount"] = _to_number(raw["amount"])
+        if "sign" in raw.columns and (df["amount"] < 0).any():
+            detected["columns_used"].pop("sign", None)  # amounts are already signed; the type column isn't needed
+        elif "sign" in raw.columns:
+            # unsigned amounts with a Debit/Credit (DR/CR) type column: money out becomes negative
+            kind = raw["sign"].astype(str).str.strip().str.lower()
+            out = kind.str.match(r"^(d|dr|debit|withdrawal|payment|out|-)") & ~kind.str.contains("credit")
+            df.loc[out, "amount"] = -df.loc[out, "amount"].abs()
     else:
-        credit = next((c for c in raw.columns if c in CREDIT_NAMES), None)
-        debit = next((c for c in raw.columns if c in DEBIT_NAMES), None)
-        if credit is None and debit is None:
-            raise ValueError("The file needs an amount column, or debit and credit columns.")
+        credit = "credit" if "credit" in raw.columns else None
+        debit = "debit" if "debit" in raw.columns else None
         cr = _to_number(raw[credit]) if credit else pd.Series(float("nan"), index=raw.index)
         dr = _to_number(raw[debit]) if debit else pd.Series(float("nan"), index=raw.index)
         df["amount"] = cr.fillna(0) - dr.abs().fillna(0)
         df.loc[cr.isna() & dr.isna(), "amount"] = float("nan")
 
-    bal_col = next((c for c in raw.columns if c in BALANCE_NAMES), None)
-    if bal_col is not None:
-        df["balance"] = _to_number(raw[bal_col])
+    if "balance" in raw.columns:
+        df["balance"] = _to_number(raw["balance"])
     df.loc[df["amount"].abs() >= MAX_ABS_AMOUNT, "amount"] = float("nan")
 
     # pending (not yet posted) items: banks leave them out of the balance, so we do too
     pending = df["description"].str.contains(r"^\W*PENDING\b", case=False, regex=True)
     for c in raw.columns:
-        if c in ("status", "notes", "note", "type", "state", "transaction status"):
+        if c == "sign" or c.startswith("x_"):
             pending |= raw[c].astype(str).str.strip().str.lower().str.startswith("pending")
     pending &= df["date"].notna()
     n_pending = int(pending.sum())
@@ -236,15 +253,19 @@ def load_csv(source: str | Path | io.BytesIO) -> pd.DataFrame:
         "skipped_pending": n_pending, "pending_total": round(pending_total, 2),
         "date_range": (df["date"].min(), df["date"].max()) if len(df) else None,
         "has_balance": "balance" in df.columns, "bank_opening": bank_open, "bank_closing": bank_close,
-        "net": round(float(df["amount"].sum()), 2),
+        "net": round(float(df["amount"].sum()), 2), **detected,
     }
     return df
 
 
 def _to_number(series: pd.Series) -> pd.Series:
-    s = series.astype(str).str.strip().str.upper()
-    neg = s.str.endswith("DR") | s.str.startswith("-") | s.str.match(r"^\(.*\)$")
-    cleaned = s.str.replace(r"(USD|CR|DR|[$,\s()+-])", "", regex=True)
+    s = series.astype(str).str.strip().str.upper().str.replace("\u2212", "-", regex=False)
+    neg = s.str.endswith("DR") | s.str.startswith("-") | s.str.match(r"^\(.*\)$") | s.str.match(r"^[^-]*\d\s*-$") \
+        | s.str.match(r"^\D{0,4}-")
+    # 1.234,56 and 12,50 are European-style decimals; 1,234 stays a US thousands separator
+    euro = s.str.match(r"^\D*\d{1,3}(\.\d{3})*,\d{1,2}\D*$") | s.str.match(r"^\D*\d+,\d{1,2}\D*$")
+    s = s.where(~euro, s.str.replace(".", "", regex=False).str.replace(",", ".", regex=False))
+    cleaned = s.str.replace(r"(USD|EUR|GBP|CAD|MXN|BRL|AUD|R\$|CR|DR|[$€£¥,\s()+-])", "", regex=True)
     num = pd.to_numeric(cleaned, errors="coerce")
     return num.where(~neg, -num)
 
