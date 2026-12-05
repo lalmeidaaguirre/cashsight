@@ -373,7 +373,7 @@ def cafe_benchmarks(df: pd.DataFrame, months: int = 12) -> tuple[float, list[Ben
         status = "above" if pct > hi else "below" if pct < lo else "within"
         gap = (pct - hi) / 100 * revenue if status == "above" else 0.0
         rows.append(Benchmark(name, pct, lo, hi, basis, amt, status, gap))
-    period = f"{pd.Period(window[0], 'M'):%b %Y} – {pd.Period(window[-1], 'M'):%b %Y}" if window else ""
+    period = f"{pd.Period(window[0], 'M').strftime('%b %Y')} – {pd.Period(window[-1], 'M').strftime('%b %Y')}" if window else ""
     return revenue, rows, period
 
 

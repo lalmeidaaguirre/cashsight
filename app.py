@@ -1140,7 +1140,7 @@ with tab_dash:
     with left:
         st.markdown("<div class='section'>Where the money went</div>", unsafe_allow_html=True)
         months = sorted(df["month"].unique())
-        periods = {f"{pd.Period(months[-1], 'M'):%b %Y}": 1, "Last 3 months": 3, "Last 12 months": 12,
+        periods = {f"{pd.Period(months[-1], 'M').strftime('%b %Y')}": 1, "Last 3 months": 3, "Last 12 months": 12,
                    "All time": len(months)}
         pick = st.segmented_control("Period", list(periods), default="Last 3 months", key="cat_period",
                                     label_visibility="collapsed") or "Last 3 months"
