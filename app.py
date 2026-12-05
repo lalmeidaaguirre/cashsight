@@ -800,7 +800,7 @@ def welcome(frame: pd.DataFrame, fc_) -> None:
         st.plotly_chart(warning_chart(fc_.history, tab, plan), use_container_width=True, config=CHART_CFG)
         st.markdown(f"<div class='lp-detail-copy'><div class='lp-p'>{_html.escape(p)}</div>"
                     f"<div class='lp-stats'>{stats}</div></div>", unsafe_allow_html=True)
-    st.markdown("<div class='lp-next'>See it on three years of a real-format café's books</div>",
+    st.markdown("<div class='lp-next'>Explore three years of a sample café's books</div>",
                 unsafe_allow_html=True)
     _, mid, _ = st.columns([1, 1, 1])
     mid.button("Try the demo", type="primary", on_click=enter_demo, use_container_width=True, key="demo_bottom")
