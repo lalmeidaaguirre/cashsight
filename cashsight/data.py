@@ -85,6 +85,8 @@ DATE_NAMES = ("date", "posted date", "transaction date", "posting date", "post d
 DESC_NAMES = ("description", "memo", "details", "name", "payee", "transaction description", "narrative")
 CREDIT_NAMES = ("credit", "credits", "deposit", "deposits", "money in", "credit amount")
 DEBIT_NAMES = ("debit", "debits", "withdrawal", "withdrawals", "money out", "debit amount")
+BALANCE_NAMES = ("balance", "running balance", "ledger balance", "account balance", "closing balance")
+MAX_ABS_AMOUNT = 1e9  # anything this large in a small-business export is a parsing error, not a transaction
 
 
 def _norm_header(c) -> str:
@@ -186,8 +188,10 @@ def load_csv(source: str | Path | io.BytesIO) -> pd.DataFrame:
         df["amount"] = cr.fillna(0) - dr.abs().fillna(0)
         df.loc[cr.isna() & dr.isna(), "amount"] = float("nan")
 
-    if "balance" in raw.columns:
-        df["balance"] = _to_number(raw["balance"])
+    bal_col = next((c for c in raw.columns if c in BALANCE_NAMES), None)
+    if bal_col is not None:
+        df["balance"] = _to_number(raw[bal_col])
+    df.loc[df["amount"].abs() >= MAX_ABS_AMOUNT, "amount"] = float("nan")
 
     # pending (not yet posted) items: banks leave them out of the balance, so we do too
     pending = df["description"].str.contains(r"^\W*PENDING\b", case=False, regex=True)
@@ -203,8 +207,18 @@ def load_csv(source: str | Path | io.BytesIO) -> pd.DataFrame:
     no_amount = int((df["date"].notna() & df["amount"].isna()).sum())
     df = df.dropna(subset=["date", "amount"])
     df = df[df["description"] != ""]
+    if df.empty:
+        raise ValueError("No transactions were found in that file. Check that it has rows below the header "
+                         "with a date, a description and an amount.")
+    # many banks export newest first: put the rows in posting order before sorting, so same-day rows keep
+    # the order the bank posted them in and the running balance still lines up
+    if df["date"].iloc[0] > df["date"].iloc[-1]:
+        df = df.iloc[::-1]
     before = len(df)
-    df = df.drop_duplicates(subset=["date", "description", "amount"])
+    # an exact repeat of date, description and amount is a duplicate export row; when the bank gives a running
+    # balance, two genuine same-day purchases of the same amount have different balances, so both are kept
+    dup_cols = ["date", "description", "amount"] + (["balance"] if "balance" in df.columns else [])
+    df = df.drop_duplicates(subset=dup_cols)
     dupes = before - len(df)
     df = df.sort_values("date", kind="stable").reset_index(drop=True)
     # remember what the bank itself says, so the result can be reconciled against it

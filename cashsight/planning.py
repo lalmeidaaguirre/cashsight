@@ -319,11 +319,13 @@ def alerts(df: pd.DataFrame, limit: int = 5) -> list[Alert]:
     buffer = daily_rates(df)["total_out_daily"] * 3
     if low < buffer:
         due = proj.loc[low_day - pd.Timedelta(days=3):low_day, "bill_labels"]
-        due_txt = ", ".join(sorted({x for v in due for x in v.split(", ") if x})) or "bills"
+        names = sorted({x.lower() for v in due for x in v.split(", ") if x})
+        due_txt = (" and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]) if names else ""
+        due_txt = f" as {due_txt} {'is' if len(names) == 1 else 'are'} paid" if names else ""
         out.append(Alert("tight", "high" if low < 0 else "medium",
                          f"Cash runs tight around {low_day:%b %d}",
-                         f"Balance projected to dip to ${low:,.0f} on {low_day:%b %d} (estimate) as {due_txt} "
-                         f"goes out, below a 3-day safety buffer of ${buffer:,.0f}.",
+                         f"Balance projected to dip to {'-' if low < 0 else ''}${abs(low):,.0f} on {low_day:%b %d} "
+                         f"(estimate){due_txt}, below a 3-day safety buffer of ${buffer:,.0f}.",
                          float(buffer - low), "Hold back discretionary purchases that week or move a supplier "
                                               "payment a few days later."))
 
