@@ -1680,7 +1680,8 @@ AVATARS = {"user": ":material/person:", "assistant": ":material/insights:"}
 with tab_chat:
     page_head("Ask CashSight",
               "Answers are computed from your books and forecast, with official IRS, Texas Comptroller and SBA "
-              "guidance and sourced cost playbooks. Every figure can be traced to the calculation behind it.")
+              "guidance and sourced cost playbooks. Every figure can be traced to the calculation behind it. "
+              "Recommendations are suggestions to weigh, not tax, legal or investment advice.")
     if not has_key:
         st.markdown(OFFLINE_NOTE, unsafe_allow_html=True)
 
