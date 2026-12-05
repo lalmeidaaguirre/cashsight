@@ -785,9 +785,15 @@ has_key = bool(api_key())
 ASSETS = Path(__file__).parent / "assets"
 
 
-@st.cache_data(show_spinner=False)
 def img_uri(name: str) -> str:
     """Inline a screenshot from assets/ as a data URI ('' if it is missing)."""
+    path = ASSETS / name
+    # keyed on the file's size and time too, so a new screenshot shows without rebooting the app
+    return _img_uri(name, path.stat().st_mtime_ns if path.exists() else 0, path.stat().st_size if path.exists() else 0)
+
+
+@st.cache_data(show_spinner=False)
+def _img_uri(name: str, mtime: int, size: int) -> str:
     path = ASSETS / name
     if not path.exists():
         return ""
