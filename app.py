@@ -7,6 +7,7 @@ Needs ANTHROPIC_API_KEY in the environment or in .streamlit/secrets.toml.
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import json
 import os
@@ -671,8 +672,13 @@ def load_and_label(file_bytes: bytes | None, opening_balance: float, _key_presen
     return out, labelled, report
 
 
+# the report is cached per dataset; the export code's fingerprint is part of the key, so a restyle in
+# export.py is picked up after a deploy instead of serving the workbook built by the previous version
+EXPORT_VERSION = hashlib.sha1(Path(D.__file__).with_name("export.py").read_bytes()).hexdigest()[:12]
+
+
 @st.cache_data(show_spinner=False)
-def excel_report(data_key: int, _df, _hist, _table, method: str) -> bytes:
+def excel_report(data_key: int, _df, _hist, _table, method: str, code_version: str = EXPORT_VERSION) -> bytes:
     return build_excel(_df, _hist, _table, method)
 
 
@@ -1463,7 +1469,7 @@ if page == "dash":
                 "<div class='body-muted'>Dashboard with live charts, monthly summary, six-month forecast, "
                 f"spending by category and all {len(df):,} transactions.</div>", unsafe_allow_html=True)
         with ex_r:
-            xlsx = excel_report(data_id, df, hist, table, fc.method)
+            xlsx = excel_report(data_id, df, hist, table, fc.method, EXPORT_VERSION)
             st.download_button("Download report", xlsx, type="primary", use_container_width=True,
                                file_name=f"cashsight-report-{df['date'].max():%Y-%m-%d}.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
