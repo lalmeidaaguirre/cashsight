@@ -19,6 +19,7 @@ import streamlit as st
 from cashsight import data as D
 from cashsight import llm
 from cashsight.export import build_excel
+from cashsight.briefing_doc import build_briefing_docx
 from cashsight import planning as PL
 from cashsight import recommend as RC
 from cashsight.forecast import forecast_cashflow
@@ -2002,9 +2003,9 @@ if page == "brief":
         text, used = ws["briefing"]
         with st.container(border=True):
             st.markdown(text)
-        with st.expander("Source data"):
-            st.json(used, expanded=False)
-        st.download_button("Download briefing", text, file_name=f"cashsight-briefing-{hist.index[-1]:%Y-%m}.md")
+        st.download_button("Download briefing (Word)", build_briefing_docx(text, last_month),
+                           file_name=f"cashsight-briefing-{hist.index[-1]:%Y-%m}.docx",
+                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
 # --------------------------------------------------------------------------- how it works
 if page == "how":
